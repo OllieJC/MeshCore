@@ -56,6 +56,9 @@ public:
   */
   virtual void onSendFinished() = 0;
 
+  // Resume listening without consuming a packet. Some radios always listen.
+  virtual void startRecv() {}
+
   /**
    * \brief  do any processing needed on each loop cycle
    */

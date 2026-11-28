@@ -106,6 +106,7 @@ void Dispatcher::loop() {
       }
 
       _radio->onSendFinished();
+      _radio->startRecv();  // listen while logging or bridging the completed packet
       logTx(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
       if (outbound->isRouteFlood()) {
         n_sent_flood++;
@@ -115,9 +116,10 @@ void Dispatcher::loop() {
       releasePacket(outbound);  // return to pool
       outbound = NULL;
     } else if (millisHasNowPassed(outbound_expiry)) {
+      _radio->onSendFinished();
+      _radio->startRecv();
       MESH_DEBUG_PRINTLN("%s Dispatcher::loop(): WARNING: outbound packed send timed out!", getLogDateTime());
 
-      _radio->onSendFinished();
       logTxFail(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
 
       releasePacket(outbound);  // return to pool
@@ -126,7 +128,6 @@ void Dispatcher::loop() {
       return;  // can't do any more radio activity until send is complete or timed out
     }
 
-    // going back into receive mode now...
     next_agc_reset_time = futureMillis(getAGCResetInterval());
   }
 
@@ -328,6 +329,7 @@ void Dispatcher::checkSend() {
       outbound_start = _ms->getMillis();
       bool success = _radio->startSendRaw(raw, len);
       if (!success) {
+        _radio->startRecv();
         MESH_DEBUG_PRINTLN("%s Dispatcher::loop(): ERROR: send start failed!", getLogDateTime());
 
         logTxFail(outbound, outbound->getRawLength());
