@@ -1,5 +1,6 @@
 #include "Weather.h"
 #include "../simple_sensor/SensorMesh.h"
+#include <helpers/TxtDataHelpers.h>
 
 namespace Weather {
 
@@ -35,7 +36,7 @@ int Readings::formatChat(char* dest, size_t size) const {
     if (isfinite(values[i])) {
       snprintf(text[i], sizeof(text[i]), "%.*f", fields[i].decimals, values[i]);
     } else {
-      strcpy(text[i], "n/a");
+      StrHelper::strncpy(text[i], "n/a", sizeof(text[i]));
     }
   }
   int n = snprintf(dest, size,

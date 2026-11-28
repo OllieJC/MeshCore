@@ -2,6 +2,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <helpers/ChannelDetails.h>
 #include <helpers/DynamicConfigSerializer.h>
 #include <helpers/KeyedChannel.h>
 #include <helpers/sensors/SensorWatch.h>
@@ -13,11 +14,9 @@ class Settings : public KeyValueStore {
 public:
   std::map<std::string, std::string> values;
   bool writable = true;
-  bool getByKey(const char* key, char* value, size_t size) override {
+  bool getByKey(const char* key, char* value, size_t max_len) override {
     auto entry = values.find(key);
-    if (entry == values.end() || entry->second.size() >= size) return false;
-    strcpy(value, entry->second.c_str());
-    return true;
+    return entry != values.end() && cliCopyCommand(value, max_len + 1, entry->second.c_str());
   }
   bool setByKey(const char* key, const char* value) override {
     if (writable) values[key] = value;
@@ -70,10 +69,12 @@ protected:
   void SetUp() override { watch.begin(store, m7ojc_rule); }
 
   std::string cli(const std::string& command) {
-    char reply[CLI_REPLY_MAX + 1]{};
-    reply[CLI_REPLY_MAX] = '!';
+    char buffer[CLI_REPLY_BUFFER_MAX + 1] = "ab|";
+    buffer[CLI_REPLY_BUFFER_MAX] = '!';
+    char* reply = buffer + CLI_REPLY_PREFIX_LEN;
     EXPECT_TRUE(watch.handleCommand(command.c_str(), reply));
-    EXPECT_EQ(reply[CLI_REPLY_MAX], '!');
+    EXPECT_EQ(std::string(buffer, CLI_REPLY_PREFIX_LEN), "ab|");
+    EXPECT_EQ(buffer[CLI_REPLY_BUFFER_MAX], '!');
     return reply;
   }
 
@@ -140,6 +141,14 @@ TEST_F(WatchTest, WildcardsAreBoundedToPlainSingleLineRequests) {
   EXPECT_TRUE(receive("#m7ojc", std::string(padded, sizeof(padded))));
 }
 
+TEST_F(WatchTest, HashtagNamesUseTheCompanionChannelByteLimit) {
+  std::string name = "#é";
+  name.resize(sizeof(ChannelDetails::name) - 1, 'a');
+  ASSERT_EQ(cli("sensor.watch add " + name + " wx"), "OK - added rule 2");
+  EXPECT_TRUE(receive(name.c_str(), "Alice: WX"));
+  EXPECT_EQ(cli("sensor.watch add " + name + "x wx"), "Err - expected #channel (2 to 31 bytes)");
+}
+
 TEST_F(WatchTest, OffAndDeletionSurviveReloadAndDoNotRenumberOtherRules) {
   EXPECT_EQ(cli("sENSOR.WATCH aDd #weather wx"), "OK - added rule 2");
   EXPECT_EQ(cli("sENSOR.WATCH oFf"), "OK - sensor.watch off");
@@ -196,6 +205,7 @@ TEST_F(WatchTest, LoadsExistingRulesAndDeletedDefaultFromMeshCoreSettings) {
 TEST_F(WatchTest, ListPaginatesWithoutTruncatingRulesAndReusesOnlyDeletedIDs) {
   const std::string long_spec = "#m7ojc " + std::string(120, 'a');
   EXPECT_EQ(cli("sensor.watch add " + long_spec), "OK - added rule 2");
+  store.values["rule3"] = long_spec + " ";  // Oversized even though trimming would make it fit.
   watch.begin(store, m7ojc_rule);
   EXPECT_EQ(cli("sensor.watch list 2"), "2 " + long_spec);
   for (int i = 3; i <= 8; ++i) {
@@ -280,15 +290,18 @@ TEST_F(WatchTest, ApplicationChoosesItsDefaultsAndFormatsOneReplyOnTheRequestCha
 }
 
 TEST_F(WatchTest, SenderPrefixCountsTowardByteLimitAndOnlyCompleteRepliesAreSent) {
-  node.name = "Indoor node";
+  node.name = "Météo";
   const size_t budget = MAX_TEXT_LEN - strlen(node.name) - 2;
-  std::string reply(budget, 'x');
+  const std::string unit = "µg/m³";
+  std::string reply = std::string(budget - unit.size(), 'x') + unit;
   auto format = [&](const char*, char* body, size_t size) {
     EXPECT_EQ(size, budget + 1);
     return snprintf(body, size, "%s", reply.c_str());
   };
   ASSERT_TRUE(deliver("#m7ojc", "Alice: wx", format));
   EXPECT_EQ(node.response.payload_len, 5 + MAX_TEXT_LEN);
+  EXPECT_EQ(std::string(reinterpret_cast<char*>(node.response.payload + 5), MAX_TEXT_LEN),
+            std::string(node.name) + ": " + reply);
   reply += 'x';
   EXPECT_FALSE(deliver("#m7ojc", "Alice: wx", format));
   reply.clear();

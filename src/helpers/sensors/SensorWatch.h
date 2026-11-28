@@ -1,9 +1,9 @@
 #pragma once
 
 #include <Mesh.h>
+#include <helpers/CliUtil.h>
 #include <helpers/KeyValueStore.h>
 #include <helpers/TxtDataHelpers.h>
-#include <stdio.h>
 #include <string.h>
 
 class SensorWatch {
@@ -25,16 +25,17 @@ public:
 
     uint8_t payload[5 + MAX_TEXT_LEN + 1] = {};
     char* text = reinterpret_cast<char*>(payload + 5);
-    const int prefix = snprintf(text, MAX_TEXT_LEN + 1, "%s: ", node.getNodeName());
-    if (prefix < 0 || prefix >= MAX_TEXT_LEN) return false;
-    const size_t capacity = MAX_TEXT_LEN + 1 - prefix;
-    const int body_len = formatReply(request, text + prefix, capacity);
-    if (body_len <= 0 || static_cast<size_t>(body_len) >= capacity) return false;
+    CliBuf prefix(text, MAX_TEXT_LEN + 1);
+    prefix.add("%s: ", node.getNodeName());
+    if (prefix.remain() <= 1) return false;
+    const int body_len = formatReply(request, text + prefix.len(), prefix.remain());
+    if (body_len <= 0 || body_len >= prefix.remain()) return false;
 
     const uint32_t timestamp = node.getRTCClock()->getCurrentTimeUnique();
     memcpy(payload, &timestamp, sizeof(timestamp));
     payload[4] = TXT_TYPE_PLAIN << 2;
-    auto* reply = node.createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel, payload, 5 + prefix + body_len);
+    auto* reply = node.createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel, payload,
+                                          5 + prefix.len() + body_len);
     if (!reply) return false;
     node.sendFloodReply(reply, 300, packet.getPathHashSize());
     return true;

@@ -4,6 +4,7 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <esp_timer.h>
+#include <helpers/TxtDataHelpers.h>
 
 namespace {
 
@@ -129,7 +130,7 @@ void MqttTelemetry::begin(const char* name) {
   user = getSetting("mqtt.user");
   password = getSetting("mqtt.password");
   port = getSetting("mqtt.port").toInt();
-  strlcpy(node_name, name, sizeof(node_name));
+  StrHelper::strncpy(node_name, name, sizeof(node_name));
 
   // Only the newest sample matters after a network outage. Network I/O stays off the mesh loop.
   samples = xQueueCreate(1, sizeof(TimedReadings));

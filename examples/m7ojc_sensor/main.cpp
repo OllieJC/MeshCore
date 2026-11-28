@@ -1,5 +1,6 @@
 #include "../simple_sensor/SensorMesh.h"
 #include "MqttTelemetry.h"
+#include <helpers/CliUtil.h>
 #include <helpers/ntp/NtpClock.h>
 #include <helpers/sensors/SensorWatch.h>
 #include <Preferences.h>
@@ -11,8 +12,9 @@ class WatchSettings : public KeyValueStore {
   Preferences prefs;
 public:
   bool begin() { return prefs.begin("sensor-watch", false); }
-  bool getByKey(const char* key, char* value, size_t size) override {
-    return prefs.isKey(key) && prefs.getString(key, value, size) > 0;
+  bool getByKey(const char* key, char* value, size_t max_len) override {
+    // KeyValueStore reserves the terminator separately. Preferences includes it in the size.
+    return prefs.isKey(key) && prefs.getString(key, value, max_len + 1) > 0;
   }
   bool setByKey(const char* key, const char* value) override {
     return prefs.putString(key, value) == strlen(value);
@@ -52,14 +54,15 @@ protected:
     if (!strcmp(command, "pm")) {
       PM25_AQI_Data sample;
       if (sensors.readPMSA003I(sample)) {
-        snprintf(reply, 64, "PM1.0=%u PM2.5=%u PM10=%u (µg/m³)",
+        snprintf(reply, CLI_REPLY_MAX, "PM1.0=%u PM2.5=%u PM10=%u (µg/m³)",
                  sample.pm10_env, sample.pm25_env, sample.pm100_env);
       } else {
-        strcpy(reply, "PMSA003I unavailable");
+        snprintf(reply, CLI_REPLY_MAX, "PMSA003I unavailable");
       }
       return true;
     }
-    if (!ntp::handleCommand(command, reply, 157, WiFi.status() == WL_CONNECTED ? nullptr : "Wi-Fi")) return false;
+    if (!ntp::handleCommand(command, reply, CLI_REPLY_MAX,
+                            WiFi.status() == WL_CONNECTED ? nullptr : "Wi-Fi")) return false;
     if (getNodePrefs()->isDirty()) {
       savePrefs();
       getNodePrefs()->clearDirty();
@@ -125,10 +128,10 @@ static void readSerial() {
     }
     if (!len) continue;
     command[len] = 0;
-    char reply[160] = {};
+    char reply[CLI_REPLY_BUFFER_MAX] = {};
     if (overflow) {
-      strcpy(reply, "Error: command too long");
-    } else if (!mqtt.handleCommand(command, reply, sizeof(reply))) {
+      snprintf(reply, CLI_REPLY_MAX, "Error: command too long");
+    } else if (!mqtt.handleCommand(command, reply, CLI_REPLY_MAX)) {
       the_mesh.handleCommand(nullptr, 0, command, reply);
     }
     if (*reply) {

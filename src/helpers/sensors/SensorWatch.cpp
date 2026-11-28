@@ -1,4 +1,5 @@
 #include "SensorWatch.h"
+#include <helpers/ChannelDetails.h>
 #include <helpers/KeyedChannel.h>
 #include <strings.h>
 
@@ -40,7 +41,7 @@ bool matchPattern(const char* p, const char* end, const char* text, const char* 
 
 const char* SensorWatch::Rule::parse(char* args) {
   char* name = nextToken(&args);
-  if (!name || name[0] != '#' || !name[1] || strlen(name) > 31 ||
+  if (!name || name[0] != '#' || !name[1] || strlen(name) >= sizeof(ChannelDetails::name) ||
       !validChannelName(name) || strchr(name, ' ')) {
     return "Err - expected #channel (2 to 31 bytes)";
   }
@@ -73,19 +74,17 @@ const char* SensorWatch::Rule::parse(char* args) {
 
 void SensorWatch::begin(KeyValueStore& store, const char* default_rule) {
   settings = &store;
-  // Preferences counts the terminator in the capacity. DynamicConfigSerializer
-  // writes it at value[capacity]. Leave room for either store and a full rule.
-  constexpr size_t capacity = sizeof(Rule::spec);
-  char value[capacity + 1] = {};
-  enabled = !store.getByKey("enabled", value, capacity) || !strcmp(value, "on");
+  // One extra byte distinguishes a full rule from a truncated longer value.
+  char value[sizeof(Rule::spec) + 1] = {};
+  enabled = !store.getByKey("enabled", value, sizeof(value) - 1) || !strcmp(value, "on");
   for (int i = 0; i < MaxRules; ++i) {
     char key[8];
     ruleKey(i, key);
     rules[i] = {};
-    if (!store.getByKey(key, value, capacity)) {
-      if (i != 0 || !default_rule || !cliCopyCommand(value, capacity, default_rule)) continue;
+    if (!store.getByKey(key, value, sizeof(value) - 1)) {
+      if (i != 0 || !default_rule || !cliCopyCommand(value, sizeof(Rule::spec), default_rule)) continue;
     }
-    if (value[0] == '#') rules[i].parse(value);
+    if (value[0] == '#' && memchr(value, '\0', sizeof(Rule::spec))) rules[i].parse(value);
   }
 }
 
@@ -133,7 +132,7 @@ void SensorWatch::save(int slot, const Rule& rule, char* reply) {
   ruleKey(slot, key);
   // A stored deletion distinguishes an empty first slot from an upgrade with no settings.
   if (!settings->setByKey(key, rule.patterns_at ? rule.spec : "-")) {
-    strcpy(reply, "Err - could not save watch rule");
+    snprintf(reply, CLI_REPLY_MAX, "Err - could not save watch rule");
     return;
   }
   rules[slot] = rule;
@@ -167,7 +166,7 @@ void SensorWatch::add(char* args, char* reply) {
       if (!memcmp(key.secret, candidate.channel.secret, sizeof(key.secret))) known = true;
     }
     if (!known) {
-      strcpy(reply, "Err - four other channels already share this hash");
+      snprintf(reply, CLI_REPLY_MAX, "Err - four other channels already share this hash");
       return;
     }
   }
@@ -191,7 +190,7 @@ bool SensorWatch::handleCommand(const char* command, char* reply) {
   constexpr size_t n = sizeof(command_name) - 1;
   if (strncasecmp(command, command_name, n) || (command[n] && command[n] != ' ')) return false;
   if (!settings) {
-    strcpy(reply, "Err - watch settings unavailable");
+    snprintf(reply, CLI_REPLY_MAX, "Err - watch settings unavailable");
     return true;
   }
   char scratch[CLI_REPLY_BUFFER_MAX];
@@ -209,7 +208,7 @@ bool SensorWatch::handleCommand(const char* command, char* reply) {
     if (!cliNoExtra(args, reply, "Err - use sensor.watch on or off")) return true;
     const bool on = !strcasecmp(verb, "on");
     if (on != enabled && !settings->setByKey("enabled", on ? "on" : "off")) {
-      strcpy(reply, "Err - could not save watch state");
+      snprintf(reply, CLI_REPLY_MAX, "Err - could not save watch state");
     } else {
       enabled = on;
       snprintf(reply, CLI_REPLY_MAX, "OK - sensor.watch %s", on ? "on" : "off");
@@ -227,10 +226,11 @@ bool SensorWatch::handleCommand(const char* command, char* reply) {
     } else if (rules[number - 1].patterns_at) {
       save(number - 1, Rule{}, reply);
     } else {
-      strcpy(reply, "Err - no such watch rule");
+      snprintf(reply, CLI_REPLY_MAX, "Err - no such watch rule");
     }
   } else {
-    strcpy(reply, "Err - use sensor.watch [add #channel patterns | list [id] | del id | on | off]");
+    snprintf(reply, CLI_REPLY_MAX,
+             "Err - use sensor.watch [add #channel patterns | list [id] | del id | on | off]");
   }
   return true;
 }
