@@ -23,7 +23,7 @@ extern const Field fields[Count];
 struct Readings {
   float values[Count];
   void capture(SensorMesh& mesh);
-  int formatChat(char* dest, size_t size, const char* node_name) const;
+  int formatChat(char* dest, size_t size) const;
 };
 
 }

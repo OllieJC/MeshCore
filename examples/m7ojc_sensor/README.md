@@ -40,6 +40,16 @@ rules. Up to eight rules fit, each with up to 127 bytes for the hashtag, space
 and patterns together. IDs stay fixed until deletion. When a list ends with
 `next=4`, use `sensor.watch list 4` for the next page.
 
+Other sensor examples can include `<helpers/sensors/SensorWatch.h>`. Targets
+with individual source filters need `+<helpers/sensors/SensorWatch.cpp>`. Pass a
+`KeyValueStore` for `enabled` and `rule1` through `rule8`, along with an
+optional first rule, to `begin()`. Forward the CLI to
+`handleCommand()`, channel lookups to `searchChannels()`, and received group
+packets to `onGroupData()`. Its formatter receives the matched request text
+with its original case, a reply buffer and its capacity in bytes. Write the
+reply body with `snprintf` and return its result. The helper adds the node name
+and sends the reply on the requesting channel.
+
 ## Home Assistant
 
 Open the node's USB serial console at 115200 baud and enter one command per line.

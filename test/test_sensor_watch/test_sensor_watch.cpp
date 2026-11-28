@@ -2,11 +2,13 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "../../examples/m7ojc_sensor/SensorWatch.h"
-#include "../../examples/simple_repeater/KeyedChannel.h"
-#include <helpers/TxtDataHelpers.h>
+#include <helpers/DynamicConfigSerializer.h>
+#include <helpers/KeyedChannel.h>
+#include <helpers/sensors/SensorWatch.h>
 
 namespace {
+constexpr char m7ojc_rule[] = "#m7ojc wx,sensor,sensors";
+
 class Settings : public KeyValueStore {
 public:
   std::map<std::string, std::string> values;
@@ -29,11 +31,43 @@ mesh::GroupChannel channel(const char* name) {
   return ch;
 }
 
+struct TestNode {
+  struct Clock {
+    uint32_t getCurrentTimeUnique() { return ++now; }
+    uint32_t now = 1000;
+  } clock;
+  const char* name = "Station";
+  mesh::GroupChannel destination{};
+  mesh::Packet response;
+  bool pool_full = false;
+  int sends = 0;
+  uint8_t hash_size = 0;
+
+  const char* getNodeName() const { return name; }
+  Clock* getRTCClock() { return &clock; }
+  mesh::Packet* createGroupDatagram(uint8_t type, const mesh::GroupChannel& ch,
+                                    const uint8_t* data, size_t len) {
+    EXPECT_EQ(type, PAYLOAD_TYPE_GRP_TXT);
+    if (pool_full || len > sizeof(response.payload)) return nullptr;
+    destination = ch;
+    memcpy(response.payload, data, len);
+    response.payload_len = len;
+    return &response;
+  }
+  void sendFloodReply(mesh::Packet* packet, unsigned long delay_ms, uint8_t path_hash_size) {
+    EXPECT_EQ(packet, &response);
+    EXPECT_EQ(delay_ms, 300U);
+    hash_size = path_hash_size;
+    ++sends;
+  }
+};
+
 class WatchTest : public ::testing::Test {
 protected:
   Settings store;
   SensorWatch watch;
-  void SetUp() override { watch.begin(store); }
+  TestNode node;
+  void SetUp() override { watch.begin(store, m7ojc_rule); }
 
   std::string cli(const std::string& command) {
     char reply[CLI_REPLY_MAX + 1]{};
@@ -43,12 +77,22 @@ protected:
     return reply;
   }
 
+  template<class Formatter>
+  bool deliver(const char* name, const std::string& body, Formatter formatter,
+               uint8_t type = PAYLOAD_TYPE_GRP_TXT, uint8_t flags = TXT_TYPE_PLAIN) {
+    mesh::Packet packet;
+    packet.setPathHashSizeAndCount(3, 0);
+    std::vector<uint8_t> data(5);
+    data[4] = flags << 2;
+    data.insert(data.end(), body.begin(), body.end());
+    return watch.onGroupData(node, packet, type, channel(name), data.data(), data.size(), formatter);
+  }
+
   bool receive(const char* name, const std::string& body,
                uint8_t type = PAYLOAD_TYPE_GRP_TXT, uint8_t flags = TXT_TYPE_PLAIN) {
-    std::vector<uint8_t> packet(5);
-    packet[4] = flags << 2;
-    packet.insert(packet.end(), body.begin(), body.end());
-    return watch.matches(type, channel(name), packet.data(), packet.size());
+    return deliver(name, body, [](const char*, char* dest, size_t size) {
+      return snprintf(dest, size, "ok");
+    }, type, flags);
   }
 };
 
@@ -99,7 +143,7 @@ TEST_F(WatchTest, WildcardsAreBoundedToPlainSingleLineRequests) {
 TEST_F(WatchTest, OffAndDeletionSurviveReloadAndDoNotRenumberOtherRules) {
   EXPECT_EQ(cli("sENSOR.WATCH aDd #weather wx"), "OK - added rule 2");
   EXPECT_EQ(cli("sENSOR.WATCH oFf"), "OK - sensor.watch off");
-  watch.begin(store);
+  watch.begin(store, m7ojc_rule);
   EXPECT_EQ(cli("sensor.watch"), "sensor.watch off, 2 rules");
   const auto weather = channel("#weather");
   mesh::GroupChannel out[4];
@@ -107,12 +151,12 @@ TEST_F(WatchTest, OffAndDeletionSurviveReloadAndDoNotRenumberOtherRules) {
   EXPECT_FALSE(receive("#weather", "Alice: wx"));
   EXPECT_EQ(cli("sensor.watch dEl 1"), "OK - deleted rule 1");
   EXPECT_EQ(cli("sensor.watch On"), "OK - sensor.watch on");
-  watch.begin(store);
+  watch.begin(store, m7ojc_rule);
   EXPECT_EQ(cli("sensor.watch LIST"), "2 #weather wx");
   EXPECT_FALSE(receive("#m7ojc", "Alice: wx"));
   EXPECT_TRUE(receive("#weather", "Alice: WX"));
   EXPECT_EQ(cli("sensor.watch deL 2"), "OK - deleted rule 2");
-  watch.begin(store);
+  watch.begin(store, m7ojc_rule);
   EXPECT_EQ(cli("sensor.watch"), "sensor.watch on, 0 rules");
   EXPECT_EQ(cli("sensor.watch list"), "No watch rules");
   EXPECT_EQ(cli("sensor.watch add #other wx"), "OK - added rule 1");
@@ -131,13 +175,29 @@ TEST_F(WatchTest, InvalidOrUncommittedChangesLeaveTheWorkingRulesIntact) {
   EXPECT_EQ(cli("sensor.watch OFF").find("Err"), 0U);
   EXPECT_EQ(cli("sensor.watch add #weather wx").find("Err"), 0U);
   EXPECT_EQ(cli("sensor.watch list"), "1 #m7ojc wx,sensor,sensors");
-  watch.begin(store);
+  watch.begin(store, m7ojc_rule);
   EXPECT_TRUE(receive("#m7ojc", "Alice: wx"));
+}
+
+TEST_F(WatchTest, LoadsExistingRulesAndDeletedDefaultFromMeshCoreSettings) {
+  DynamicConfigSerializer saved;
+  ASSERT_TRUE(saved.setByKey("enabled", "off"));
+  ASSERT_TRUE(saved.setByKey("rule1", "-"));
+  ASSERT_TRUE(saved.setByKey("rule2", "#weather wx da7*,wx m7ojc"));
+  watch.begin(saved, m7ojc_rule);
+  EXPECT_EQ(cli("sensor.watch"), "sensor.watch off, 1 rule");
+  EXPECT_EQ(cli("sensor.watch list"), "2 #weather wx da7*,wx m7ojc");
+  ASSERT_EQ(cli("sensor.watch on"), "OK - sensor.watch on");
+  watch.begin(saved, m7ojc_rule);
+  EXPECT_TRUE(receive("#weather", "Alice: Wx M7OJC"));
+  EXPECT_FALSE(receive("#m7ojc", "Alice: wx"));
 }
 
 TEST_F(WatchTest, ListPaginatesWithoutTruncatingRulesAndReusesOnlyDeletedIDs) {
   const std::string long_spec = "#m7ojc " + std::string(120, 'a');
   EXPECT_EQ(cli("sensor.watch add " + long_spec), "OK - added rule 2");
+  watch.begin(store, m7ojc_rule);
+  EXPECT_EQ(cli("sensor.watch list 2"), "2 " + long_spec);
   for (int i = 3; i <= 8; ++i) {
     EXPECT_EQ(cli("sensor.watch add #m7ojc wx" + std::to_string(i)), "OK - added rule " + std::to_string(i));
   }
@@ -160,6 +220,14 @@ TEST_F(WatchTest, HashCandidatesAreUniqueAndTheFullChannelKeyControlsTheMatch) {
   EXPECT_EQ(watch.searchChannels(first.hash, out, 0), 0);
   ASSERT_EQ(watch.searchChannels(first.hash, out, 4), 1);
   EXPECT_EQ(memcmp(out[0].secret, first.secret, sizeof(first.secret)), 0);
+  EXPECT_EQ(watch.searchChannels(first.hash, out, 4, 1), 1);
+  mesh::GroupChannel other = first;
+  other.secret[0] ^= 1;
+  out[0] = other;
+  EXPECT_EQ(watch.searchChannels(first.hash, out, 1, 1), 1);
+  ASSERT_EQ(watch.searchChannels(first.hash, out, 4, 1), 2);
+  EXPECT_EQ(memcmp(out[0].secret, other.secret, sizeof(other.secret)), 0);
+  EXPECT_EQ(memcmp(out[1].secret, first.secret, sizeof(first.secret)), 0);
   int collisions = 0;
   for (int i = 0; i < 10000 && collisions < 4; ++i) {
     const auto name = "#ch" + std::to_string(i);
@@ -180,6 +248,56 @@ TEST_F(WatchTest, HashCandidatesAreUniqueAndTheFullChannelKeyControlsTheMatch) {
   EXPECT_EQ(watch.searchChannels(first.hash, out, 4), 4);
   EXPECT_EQ(watch.searchChannels(first.hash, out, 1), 1);
   EXPECT_EQ(cli("sensor.watch add #m7ojc temp"), "OK - added rule 6");
+  ASSERT_EQ(cli("sensor.watch off"), "OK - sensor.watch off");
+  EXPECT_EQ(watch.searchChannels(first.hash, out, 4, 1), 1);
+}
+
+TEST_F(WatchTest, ApplicationChoosesItsDefaultsAndFormatsOneReplyOnTheRequestChannel) {
+  watch.begin(store);
+  EXPECT_EQ(cli("sensor.watch"), "sensor.watch on, 0 rules");
+  EXPECT_FALSE(receive("#m7ojc", "Alice: wx"));
+  watch.begin(store, "#tank level*");
+  ASSERT_EQ(cli("sensor.watch add #tank level 2"), "OK - added rule 2");
+  int calls = 0;
+  auto format = [&](const char* request, char* body, size_t size) {
+    ++calls;
+    EXPECT_STREQ(request, "LeVeL 2");
+    return snprintf(body, size, "Tank 2 is 75%% full");
+  };
+  EXPECT_FALSE(deliver("#other", "Alice: level 2", format));
+  ASSERT_TRUE(deliver("#tank", "Alice:   LeVeL 2  ", format));
+  EXPECT_EQ(calls, 1);
+  EXPECT_EQ(node.sends, 1);
+  EXPECT_EQ(node.hash_size, 3);
+  const auto tank = channel("#tank");
+  EXPECT_EQ(memcmp(node.destination.secret, tank.secret, sizeof(tank.secret)), 0);
+  uint32_t timestamp;
+  memcpy(&timestamp, node.response.payload, sizeof(timestamp));
+  EXPECT_EQ(timestamp, 1001U);
+  EXPECT_EQ(node.response.payload[4], TXT_TYPE_PLAIN << 2);
+  EXPECT_EQ(std::string(reinterpret_cast<char*>(node.response.payload + 5), node.response.payload_len - 5),
+            "Station: Tank 2 is 75% full");
+}
+
+TEST_F(WatchTest, SenderPrefixCountsTowardByteLimitAndOnlyCompleteRepliesAreSent) {
+  node.name = "Indoor node";
+  const size_t budget = MAX_TEXT_LEN - strlen(node.name) - 2;
+  std::string reply(budget, 'x');
+  auto format = [&](const char*, char* body, size_t size) {
+    EXPECT_EQ(size, budget + 1);
+    return snprintf(body, size, "%s", reply.c_str());
+  };
+  ASSERT_TRUE(deliver("#m7ojc", "Alice: wx", format));
+  EXPECT_EQ(node.response.payload_len, 5 + MAX_TEXT_LEN);
+  reply += 'x';
+  EXPECT_FALSE(deliver("#m7ojc", "Alice: wx", format));
+  reply.clear();
+  EXPECT_FALSE(deliver("#m7ojc", "Alice: wx", format));
+  EXPECT_FALSE(deliver("#m7ojc", "Alice: wx", [](const char*, char*, size_t) { return -1; }));
+  node.pool_full = true;
+  reply = "ok";
+  EXPECT_FALSE(deliver("#m7ojc", "Alice: wx", format));
+  EXPECT_EQ(node.sends, 1);
 }
 }
 

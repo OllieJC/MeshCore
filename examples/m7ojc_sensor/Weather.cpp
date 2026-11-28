@@ -29,7 +29,7 @@ void Readings::capture(SensorMesh& mesh) {
   for (size_t i = 0; i < 3; i++) values[PM1 + i] = have_pm ? pm[i] : NAN;
 }
 
-int Readings::formatChat(char* dest, size_t size, const char* node_name) const {
+int Readings::formatChat(char* dest, size_t size) const {
   char text[Count][12];
   for (size_t i = Temperature; i < Count; i++) {
     if (isfinite(values[i])) {
@@ -39,14 +39,14 @@ int Readings::formatChat(char* dest, size_t size, const char* node_name) const {
     }
   }
   int n = snprintf(dest, size,
-      "%s: %s °C | %s%% RH | %s hPa\nCO₂ %s ppm\nGas kΩ: NO₂ %s | CO %s | NH₃ %s"
+      "%s °C | %s%% RH | %s hPa\nCO₂ %s ppm\nGas kΩ: NO₂ %s | CO %s | NH₃ %s"
       "\nPM1/2.5/10: %s/%s/%s µg/m³",
-      node_name, text[Temperature], text[Humidity], text[Pressure], text[CO2],
+      text[Temperature], text[Humidity], text[Pressure], text[CO2],
       text[NO2], text[CO], text[NH3], text[PM1], text[PM25], text[PM10]);
   if (n < 0 || static_cast<size_t>(n) < size) return n;
   // Preserve all four lines in one mesh packet even with a full-length name and large readings.
-  return snprintf(dest, size, "%s: %s°C %s%% %shPa\nCO₂ %sppm\nNO₂/CO/NH₃ %s/%s/%skΩ"
-                  "\nPM1/2.5/10 %s/%s/%sµg/m³", node_name, text[Temperature], text[Humidity],
+  return snprintf(dest, size, "%s°C %s%% %shPa\nCO₂ %sppm\nNO₂/CO/NH₃ %s/%s/%skΩ"
+                  "\nPM1/2.5/10 %s/%s/%sµg/m³", text[Temperature], text[Humidity],
                   text[Pressure], text[CO2], text[NO2], text[CO], text[NH3], text[PM1], text[PM25], text[PM10]);
 }
 

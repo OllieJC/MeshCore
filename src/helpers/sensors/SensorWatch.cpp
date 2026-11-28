@@ -1,11 +1,9 @@
 #include "SensorWatch.h"
-#include "../simple_repeater/KeyedChannel.h"
-#include <helpers/TxtDataHelpers.h>
+#include <helpers/KeyedChannel.h>
 #include <strings.h>
 
 namespace {
 constexpr char command_name[] = "sensor.watch";
-constexpr char default_rule[] = "#m7ojc wx,sensor,sensors";
 
 char lowerAscii(char c) {
   return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
@@ -73,49 +71,51 @@ const char* SensorWatch::Rule::parse(char* args) {
   return nullptr;
 }
 
-void SensorWatch::begin(KeyValueStore& store) {
+void SensorWatch::begin(KeyValueStore& store, const char* default_rule) {
   settings = &store;
-  char state[4];
-  enabled = !store.getByKey("enabled", state, sizeof(state)) || !strcmp(state, "on");
+  // Preferences counts the terminator in the capacity. DynamicConfigSerializer
+  // writes it at value[capacity]. Leave room for either store and a full rule.
+  constexpr size_t capacity = sizeof(Rule::spec);
+  char value[capacity + 1] = {};
+  enabled = !store.getByKey("enabled", value, capacity) || !strcmp(value, "on");
   for (int i = 0; i < MaxRules; ++i) {
-    char key[8], spec[sizeof(Rule::spec)];
+    char key[8];
     ruleKey(i, key);
     rules[i] = {};
-    if (!store.getByKey(key, spec, sizeof(spec))) {
-      if (i != 0) continue;
-      strcpy(spec, default_rule);
+    if (!store.getByKey(key, value, capacity)) {
+      if (i != 0 || !default_rule || !cliCopyCommand(value, capacity, default_rule)) continue;
     }
-    if (spec[0] == '#') rules[i].parse(spec);
+    if (value[0] == '#') rules[i].parse(value);
   }
 }
 
-int SensorWatch::collectChannels(const uint8_t* hash, mesh::GroupChannel out[], int limit) const {
-  int count = 0;
+int SensorWatch::collectChannels(const uint8_t* hash, mesh::GroupChannel out[], int limit, int filled) const {
   for (const Rule& rule : rules) {
     if (rule.patterns_at) {
-      count += appendKeyedChannel(hash, rule.channel.secret, rule.channel.hash[0], out, limit, count);
+      filled += appendKeyedChannel(hash, rule.channel.secret, rule.channel.hash[0], out, limit, filled);
     }
   }
-  return count;
+  return filled;
 }
 
-int SensorWatch::searchChannels(const uint8_t* hash, mesh::GroupChannel out[], int limit) const {
-  return enabled ? collectChannels(hash, out, limit) : 0;
+int SensorWatch::searchChannels(const uint8_t* hash, mesh::GroupChannel out[], int limit, int filled) const {
+  return enabled ? collectChannels(hash, out, limit, filled) : filled;
 }
 
-bool SensorWatch::matches(uint8_t type, const mesh::GroupChannel& channel,
-                          const uint8_t* data, size_t len) const {
+bool SensorWatch::matchRequest(uint8_t type, const mesh::GroupChannel& channel, const uint8_t* data,
+                               size_t len, char (&text)[MAX_PACKET_PAYLOAD]) const {
   if (!enabled || type != PAYLOAD_TYPE_GRP_TXT || len <= 5 || (data[4] >> 2) != TXT_TYPE_PLAIN) return false;
-  // Weather reports are multiline. Even a catch-all request must not start a reply loop.
+  // A catch-all rule still matches only single-line requests.
   const char* body = reinterpret_cast<const char*>(data + 5);
   const size_t visible = strnlen(body, len - 5);
   if (memchr(body, '\r', visible) || memchr(body, '\n', visible)) return false;
-  char sender[1], text[MAX_PACKET_PAYLOAD];
+  char sender[1];
   bool has_sender, has_text;
   parseGroupText(data, len, sender, sizeof(sender), text, sizeof(text), &has_text, &has_sender);
   if (!has_sender || !has_text || !*text) return false;
-  const char* end = text + strlen(text);
+  char* end = text + strlen(text);
   while (end > text && blank(end[-1])) --end;
+  *end = 0;
   for (const Rule& rule : rules) {
     if (!rule.patterns_at || memcmp(channel.secret, rule.channel.secret, sizeof(channel.secret))) continue;
     const char* part = rule.spec + rule.patterns_at;
@@ -161,7 +161,7 @@ void SensorWatch::add(char* args, char* reply) {
   }
   // Mesh::onRecvPacket tries at most four distinct keys with the same one-byte hash.
   mesh::GroupChannel keys[4];
-  if (collectChannels(candidate.channel.hash, keys, 4) == 4) {
+  if (collectChannels(candidate.channel.hash, keys, 4, 0) == 4) {
     bool known = false;
     for (const auto& key : keys) {
       if (!memcmp(key.secret, candidate.channel.secret, sizeof(key.secret))) known = true;

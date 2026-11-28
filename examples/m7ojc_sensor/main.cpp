@@ -1,8 +1,7 @@
 #include "../simple_sensor/SensorMesh.h"
 #include "MqttTelemetry.h"
-#include "SensorWatch.h"
-#include <helpers/BaseChatMesh.h>
 #include <helpers/ntp/NtpClock.h>
+#include <helpers/sensors/SensorWatch.h>
 #include <Preferences.h>
 #include <WiFi.h>
 
@@ -28,7 +27,7 @@ public:
   using SensorMesh::SensorMesh;
 
   void begin() {
-    if (watch_settings.begin()) watch.begin(watch_settings);
+    if (watch_settings.begin()) watch.begin(watch_settings, "#m7ojc wx,sensor,sensors");
     SensorMesh::begin(&SPIFFS);
   }
 
@@ -39,19 +38,13 @@ protected:
 
   void onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel,
                        uint8_t* data, size_t len) override {
-    if (!watch.matches(type, channel, data, len)) return;
-
-    sampleEnvironment();
-    Weather::Readings readings;
-    readings.capture(*this);
-    uint8_t reply[5 + MAX_TEXT_LEN + 1];
-    const uint32_t timestamp = getRTCClock()->getCurrentTimeUnique();
-    memcpy(reply, &timestamp, 4);
-    reply[4] = TXT_TYPE_PLAIN << 2;
-    const int len_text = readings.formatChat(reinterpret_cast<char*>(&reply[5]), MAX_TEXT_LEN + 1, getNodeName());
-    if (len_text < 0 || len_text > MAX_TEXT_LEN) return;
-    auto response = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel, reply, 5 + len_text);
-    if (response) sendFloodReply(response, 300, packet->getPathHashSize());
+    watch.onGroupData(*this, *packet, type, channel, data, len,
+        [this](const char*, char* body, size_t size) {
+          sampleEnvironment();
+          Weather::Readings readings;
+          readings.capture(*this);
+          return readings.formatChat(body, size);
+        });
   }
 
   bool handleCustomCommand(uint32_t, char* command, char* reply) override {
