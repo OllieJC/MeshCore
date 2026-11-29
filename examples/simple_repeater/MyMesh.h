@@ -175,6 +175,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   mesh::Packet* createSelfAdvert();
 
   File openAppend(const char* fname);
+  uint32_t randomTxDelay(const mesh::Packet* packet, float factor, uint32_t limit_ms = UINT32_MAX);
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);
   void radio2QueueDuplicate(mesh::Packet* pkt, mesh::DispatcherAction action, uint8_t origin);
 

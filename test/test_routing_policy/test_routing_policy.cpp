@@ -3,6 +3,19 @@
 
 using namespace mesh;
 
+TEST(ForwardDelay, CapsFloodAndDirectWindowsInMilliseconds) {
+    EXPECT_EQ(forwardDelayWindowMs(200, 0.5f, 200), 200u);
+    EXPECT_EQ(forwardDelayWindowMs(200, 0.2f, 100), 100u);
+    EXPECT_EQ(forwardDelayWindowMs(200, 0.5f, UINT32_MAX), 500u);
+}
+
+TEST(ForwardDelay, PreservesShortWindowsAndZeroDelay) {
+    EXPECT_EQ(forwardDelayWindowMs(51, 0.5f, 200), 125u);
+    EXPECT_EQ(forwardDelayWindowMs(51, 0.2f, 100), 50u);
+    EXPECT_EQ(forwardDelayWindowMs(200, 0.0f, 100), 0u);
+    EXPECT_EQ(forwardDelayWindowMs(200, 0.5f, 0), 0u);
+}
+
 static Packet makeFlood(uint8_t route_type, uint8_t payload_type, uint8_t hops) {
     Packet p;
     p.header = route_type | (payload_type << PH_TYPE_SHIFT);

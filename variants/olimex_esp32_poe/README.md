@@ -10,6 +10,14 @@ All four targets use the external Wio-SX1262 for LoRa. Build with
 | `Olimex_ESP32_PoE_companion_ble_ethernet` | USB, Bluetooth LE and Ethernet |
 | `Olimex_ESP32_PoE_companion_ethernet` | USB and Ethernet |
 
+## Repeater timing
+
+`SERVER_RESPONSE_DELAY` sets the minimum wait for login, status and telemetry
+replies to 150 ms. `MAX_FLOOD_TX_DELAY_MS` and `MAX_DIRECT_TX_DELAY_MS` cap the
+random forwarding windows at 200 ms and 100 ms. Each window starts at zero.
+The CLI settings `txdelay` and `direct.txdelay` still scale the window with
+packet airtime. Set either factor to zero to disable that forwarding delay.
+
 ## Wiring
 
 On the standard ESP32-PoE WROOM, connect Olimex 3.3 V (UEXT pin 1) to the

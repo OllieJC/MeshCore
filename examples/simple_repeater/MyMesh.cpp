@@ -38,6 +38,13 @@
   #define SERVER_RESPONSE_DELAY 300
 #endif
 
+#ifndef MAX_FLOOD_TX_DELAY_MS
+  #define MAX_FLOOD_TX_DELAY_MS UINT32_MAX
+#endif
+#ifndef MAX_DIRECT_TX_DELAY_MS
+  #define MAX_DIRECT_TX_DELAY_MS UINT32_MAX
+#endif
+
 #ifndef TXT_ACK_DELAY
   #define TXT_ACK_DELAY 200
 #endif
@@ -648,13 +655,17 @@ int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
   return (int)((pow(_prefs.rx_delay_base, 0.85f - score) - 1.0) * air_time);
 }
 
+uint32_t MyMesh::randomTxDelay(const mesh::Packet* packet, float factor, uint32_t limit_ms) {
+  uint32_t airtime_ms = _radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2);
+  uint32_t window_ms = mesh::forwardDelayWindowMs(airtime_ms, factor, limit_ms);
+  return getRNG()->nextInt(0, window_ms + 1);
+}
+
 uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
-  uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.tx_delay_factor);
-  return getRNG()->nextInt(0, 5*t + 1);
+  return randomTxDelay(packet, _prefs.tx_delay_factor, MAX_FLOOD_TX_DELAY_MS);
 }
 uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
-  uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.direct_tx_delay_factor);
-  return getRNG()->nextInt(0, 5*t + 1);
+  return randomTxDelay(packet, _prefs.direct_tx_delay_factor, MAX_DIRECT_TX_DELAY_MS);
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
@@ -978,7 +989,8 @@ void MyMesh::onControlDataRecv(mesh::Packet* packet) {
       memcpy(&data[6], self_id.pub_key, PUB_KEY_SIZE);
       auto resp = createControlData(data, prefix_only ? 6 + 8 : 6 + PUB_KEY_SIZE);
       if (resp) {
-        sendZeroHop(resp, getRetransmitDelay(resp)*4);  // apply random delay (widened x4), as multiple nodes can respond to this
+        // Discovery can draw replies from many nodes, so keep its wider window.
+        sendZeroHop(resp, randomTxDelay(resp, _prefs.tx_delay_factor) * 4);
       }
     }
   } else if (type == CTL_TYPE_NODE_DISCOVER_RESP && packet->payload_len >= 6) {

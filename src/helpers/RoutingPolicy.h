@@ -4,6 +4,12 @@
 
 namespace mesh {
 
+inline uint32_t forwardDelayWindowMs(uint32_t airtime_ms, float factor, uint32_t limit_ms) {
+  const uint32_t scaled_ms = static_cast<uint32_t>(airtime_ms * factor);
+  const uint32_t window_ms = 5 * scaled_ms;
+  return window_ms < limit_ms ? window_ms : limit_ms;
+}
+
 /**
  * \brief  Test a flood packet against the configured hop limits.
  * \param  packet  inbound flood packet (caller has already checked isRouteFlood())

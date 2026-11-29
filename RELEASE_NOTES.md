@@ -1,6 +1,8 @@
 - Repeaters resume listening before packet logging and stay awake for delayed
   forwards and active transmissions. Olimex Ethernet builds also accept NTP
-  corrections when the clock is ahead.
+  corrections when the clock is ahead. The Olimex repeater schedules server
+  replies after 150 ms and caps flood and direct forwarding delays at 200 ms
+  and 100 ms respectively.
 - **Online OTA for repeater observer builds.** `ota fetch ver <version>`,
   `ota fetch sha <digest>` and `ota fetch start` download a release over HTTPS,
   stage it with the existing SHA-256 gate, and `ota apply` reboots into it with
