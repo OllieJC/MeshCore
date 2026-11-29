@@ -66,6 +66,9 @@ public:
   std::vector<int> order;
   bool select_ok = true;
   bool started = false;
+  bool start_ok = true;
+  bool complete = true;
+  bool listening = true;
   uint8_t selected = 0xff;
 
   int recvRaw(uint8_t*, int) override { order.push_back(0); return 0; }
@@ -77,10 +80,15 @@ public:
   uint32_t getEstAirtimeFor(int) override { order.push_back(2); return 100; }
   bool isReceiving() override { order.push_back(3); return false; }
   float packetScore(float, int) override { return 1.0f; }
-  bool startSendRaw(const uint8_t*, int) override { started = true; return true; }
-  bool isSendComplete() override { return true; }
-  void onSendFinished() override {}
-  bool isInRecvMode() const override { return true; }
+  bool startSendRaw(const uint8_t*, int) override {
+    started = true;
+    listening = false;
+    return start_ok;
+  }
+  bool isSendComplete() override { return complete; }
+  void onSendFinished() override { listening = false; }
+  void resumeRecv() override { listening = true; }
+  bool isInRecvMode() const override { return listening; }
 };
 
 class FixedClock : public mesh::MillisecondClock {
@@ -217,6 +225,62 @@ TEST(DispatcherTransmit, RejectedPreparationDoesNotStartRadioAndReleasesPacket) 
   EXPECT_TRUE(d.failed);
   EXPECT_FALSE(radio.started);
   EXPECT_EQ(mgr.getFreeCount(), 1);
+}
+
+TEST(DispatcherTransmit, ListensDuringCompletionAndFailureLogging) {
+  struct LogProbe : TestDispatcher {
+    using TestDispatcher::TestDispatcher;
+    bool sent = false;
+    bool failed = false;
+    void logTx(mesh::Packet*, int) override {
+      sent = true;
+      EXPECT_TRUE(_radio->isInRecvMode());
+    }
+    void logTxFail(mesh::Packet*, int) override {
+      failed = true;
+      EXPECT_TRUE(_radio->isInRecvMode());
+    }
+  };
+  enum Outcome { Sent, TimedOut, FailedToStart };
+  for (auto outcome : {Sent, TimedOut, FailedToStart}) {
+    SCOPED_TRACE(outcome);
+    OrderRadio radio;
+    FixedClock clock;
+    StaticPoolPacketManager mgr(1);
+    LogProbe d(radio, clock, mgr);
+    d.begin();
+    radio.start_ok = outcome != FailedToStart;
+    radio.complete = outcome == Sent;
+    auto pkt = d.obtainNewPacket();
+    ASSERT_NE(pkt, nullptr);
+    pkt->header = (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT) | ROUTE_TYPE_DIRECT;
+    d.sendPacket(pkt, 1);
+    ++clock.now;
+    d.loop();
+    if (radio.start_ok) {
+      EXPECT_FALSE(radio.isInRecvMode());
+      EXPECT_TRUE(mgr.hasPendingPackets());
+      clock.now += 200;  // past the 150 ms timeout if TX did not complete
+      d.loop();
+    }
+    EXPECT_EQ(d.sent, outcome == Sent);
+    EXPECT_EQ(d.failed, outcome != Sent);
+    EXPECT_FALSE(mgr.hasPendingPackets());
+  }
+}
+
+TEST(PacketPool, DelayedReceiveKeepsRepeaterAwake) {
+  StaticPoolPacketManager mgr(1);
+  EXPECT_FALSE(mgr.hasPendingPackets());
+  auto pkt = mgr.allocNew();
+  ASSERT_NE(pkt, nullptr);
+  mgr.queueInbound(pkt, 100);
+  EXPECT_EQ(mgr.getNextInbound(99), nullptr);
+  EXPECT_EQ(mgr.getOutboundTotal(), 0);
+  EXPECT_TRUE(mgr.hasPendingPackets());
+  ASSERT_EQ(mgr.getNextInbound(100), pkt);
+  mgr.free(pkt);
+  EXPECT_FALSE(mgr.hasPendingPackets());
 }
 
 TEST(DispatcherProfiles, SelectFailureLeavesPacketQueued) {

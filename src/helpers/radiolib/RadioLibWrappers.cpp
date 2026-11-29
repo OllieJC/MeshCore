@@ -198,6 +198,11 @@ bool RadioLibWrapper::isInRecvMode() const {
   return (state & ~STATE_INT_READY) == STATE_RX;
 }
 
+void RadioLibWrapper::resumeRecv() {
+  // A transmit preparation veto can leave RX active or a packet waiting to be read.
+  if (state == STATE_IDLE) startRecv();
+}
+
 int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
   int len = 0;
   if (state & STATE_INT_READY) {

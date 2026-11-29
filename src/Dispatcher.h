@@ -63,6 +63,9 @@ public:
   */
   virtual void onSendFinished() = 0;
 
+  // Resume listening if idle, leaving any pending reception intact.
+  virtual void resumeRecv() { }
+
   /**
    * \brief  do any processing needed on each loop cycle
    */
@@ -101,6 +104,7 @@ public:
   virtual Packet* getNextOutbound(uint32_t now) = 0;    // by priority
   virtual int getOutboundCount(uint32_t now) const = 0;
   virtual int getOutboundTotal() const = 0;
+  virtual bool hasPendingPackets() const { return getOutboundTotal() > 0; }
   virtual int getFreeCount() const = 0;
   virtual Packet* getOutboundByIdx(int i) = 0;
   virtual Packet* removeOutboundByIdx(int i) = 0;

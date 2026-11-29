@@ -17,6 +17,7 @@ public:
   mesh::Packet* get(uint32_t now);
   bool add(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for);
   int count() const { return _num; }
+  bool full() const { return _num == _size; }
   int countBefore(uint32_t now) const;
   mesh::Packet* itemAt(int i) const {
     if (i < 0 || i >= _num) return NULL;
@@ -41,6 +42,8 @@ public:
   mesh::Packet* getNextOutbound(uint32_t now) override;
   int getOutboundCount(uint32_t now) const override;
   int getOutboundTotal() const override;
+  // A packet stays out of the free pool through its receive delay and transmission.
+  bool hasPendingPackets() const override { return !unused.full(); }
   int getFreeCount() const override;
   mesh::Packet* getOutboundByIdx(int i) override;
   mesh::Packet* removeOutboundByIdx(int i) override;

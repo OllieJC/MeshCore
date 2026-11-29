@@ -1852,5 +1852,5 @@ bool MyMesh::hasPendingWork() const {
   if (mqttObserver.needsAwake()) return true;
   if (onlineOta.needsAwake()) return true;
 #endif
-  return _mgr->getOutboundTotal() > 0;
+  return _mgr->hasPendingPackets();
 }
