@@ -13,26 +13,23 @@ public:
   }
 };
 
-TEST(NtpClock, RecordsRepliesAndOnlyAdvancesTheClock) {
+TEST(NtpClock, CorrectsAheadAndBehindClocks) {
   TestClock clock;
   ntp::LastReply reply;
   EXPECT_EQ(reply.received, 0U);
 
   reply.accept(clock, 900);
   EXPECT_EQ(reply.received, 900U);
-  EXPECT_TRUE(reply.clockAhead);
-  EXPECT_EQ(clock.now, 1000U);
-  EXPECT_EQ(clock.adjustments, 0);
+  EXPECT_EQ(clock.now, 900U);
+  EXPECT_EQ(clock.adjustments, 1);
 
-  reply.accept(clock, 1000);
-  EXPECT_FALSE(reply.clockAhead);
-  EXPECT_EQ(clock.adjustments, 0);
+  reply.accept(clock, 900);
+  EXPECT_EQ(clock.adjustments, 1);
 
   reply.accept(clock, 1100);
   EXPECT_EQ(reply.received, 1100U);
-  EXPECT_FALSE(reply.clockAhead);
   EXPECT_EQ(clock.now, 1100U);
-  EXPECT_EQ(clock.adjustments, 1);
+  EXPECT_EQ(clock.adjustments, 2);
 }
 
 int main(int argc, char** argv) {

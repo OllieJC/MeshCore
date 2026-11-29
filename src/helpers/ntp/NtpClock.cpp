@@ -73,7 +73,7 @@ void pollNtp(void* arg) {
 }
 }
 
-// The SDK's default hook would set the clock from the lwIP thread, including backward steps.
+// Apply NTP replies through the MeshCore clock on the firmware loop.
 extern "C" void sntp_sync_time(struct timeval* time) {
   if (time->tv_sec >= minimumEpoch) receivedTime.store(static_cast<uint32_t>(time->tv_sec));
 }
@@ -113,8 +113,7 @@ bool handleCommand(const char* command, char* reply, size_t replySize, const cha
     else if (waitingFor) snprintf(reply, replySize, "NTP on, waiting for %s", waitingFor);
     else if (!last.received) snprintf(reply, replySize, "NTP on, waiting for server");
     else {
-      snprintf(reply, replySize, "NTP on, last reply %lu UTC epoch%s", (unsigned long)last.received,
-               last.clockAhead ? ", clock ahead" : "");
+      snprintf(reply, replySize, "NTP on, last reply %lu UTC epoch", (unsigned long)last.received);
     }
   } else if (strcmp(command, "ntp on") == 0 || strcmp(command, "ntp off") == 0) {
     const bool turnOn = strcmp(command, "ntp on") == 0;
