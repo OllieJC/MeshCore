@@ -23,7 +23,6 @@ protected:
   uint8_t _preamble_sf;
 
   void idle();
-  void startRecv();
   float packetScoreInt(float snr, int sf, int packet_len);
   virtual bool isReceivingPacket() =0;
   virtual bool lastRxHadCRC() { return true; }
@@ -42,6 +41,7 @@ public:
   bool startSendRaw(const uint8_t* bytes, int len) override;
   bool isSendComplete() override;
   void onSendFinished() override;
+  void startRecv() override;
   bool isInRecvMode() const override;
   bool isChannelActive();
 

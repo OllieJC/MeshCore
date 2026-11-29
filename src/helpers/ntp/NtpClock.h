@@ -9,13 +9,10 @@ namespace ntp {
 
 struct LastReply {
   uint32_t received = 0;
-  bool clockAhead = false;
 
   void accept(mesh::RTCClock& clock, uint32_t epoch) {
     received = epoch;
-    const uint32_t current = clock.getCurrentTime();
-    clockAhead = epoch < current;
-    if (epoch > current) clock.setCurrentTime(epoch);
+    if (clock.getCurrentTime() != epoch) clock.setCurrentTime(epoch);
   }
 };
 
