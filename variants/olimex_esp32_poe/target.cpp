@@ -3,7 +3,8 @@
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #endif
 #ifdef ETHERNET_ENABLED
-#include <helpers/ethernet/ESP32EthernetInterface.h>
+#include <ETH.h>
+#include "OlimexEthernet.h"
 #include <helpers/ntp/NtpClock.h>
 #endif
 #ifdef BLE_PIN_CODE
@@ -31,7 +32,7 @@ EnvironmentSensorManager sensors;
 
 #ifdef ETHERNET_ENABLED
 static bool ntpNetworkReady() {
-  return ETH.linkUp() && ETH.localIP() != IPAddress();
+  return (WiFi.getStatusBits() & ETH_HAS_IP_BIT) != 0;
 }
 
 void OlimexPoEBoard::begin() {
@@ -40,25 +41,18 @@ void OlimexPoEBoard::begin() {
 }
 
 void OlimexPoEBoard::attachDynamicPrefs(KeyValueStore* prefs) {
+  olimexEth::configure(prefs);
   ntp::loadPreferences(prefs);
 }
 
 void OlimexPoEBoard::loop() {
+  olimexEth::loop();
   ntp::loop(rtc_clock, ntpNetworkReady());
 }
 
 bool OlimexPoEBoard::handleCommand(const char* command, uint32_t timestamp, char* reply) {
-  if (ntp::handleCommand(command, reply, 157, ntpNetworkReady() ? nullptr : "Ethernet")) return true;
-  if (strcmp(command, "eth.status") != 0) return false;
-
-  if (!(WiFi.getStatusBits() & ETH_STARTED_BIT)) {
-    strcpy(reply, "Ethernet driver stopped");
-  } else if (!ETH.linkUp()) {
-    strcpy(reply, "Ethernet started, link down");
-  } else {
-    snprintf(reply, 64, "%u Mbps, %s:%u", ETH.linkSpeed(), ETH.localIP().toString().c_str(), ETHERNET_TCP_PORT);
-  }
-  return true;
+  return olimexEth::command(command, reply) ||
+         ntp::handleCommand(command, reply, 157, ntpNetworkReady() ? nullptr : "Ethernet");
 }
 #endif
 

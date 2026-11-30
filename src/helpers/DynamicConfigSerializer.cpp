@@ -1,7 +1,5 @@
 #include "DynamicConfigSerializer.h"
-#include <Utils.h>
 
-#define PROP_SEP_CHAR   '|'
 #define PROP_SEP_STR    "|"
 #define KEY_SEP_CHAR    ':'
 #define KEY_SEP_STR     ":"
@@ -13,17 +11,14 @@ bool DynamicConfigSerializer::setByKeyPrv(const char* key, const char* value) {
   char tmp[MAX_DYNAMIC_CONFG];
   strcpy(tmp, _config);  // make a (modifiable) copy
 
-  const char* parts[8];
-  int n = mesh::Utils::parseTextParts(tmp, parts, 8, PROP_SEP_CHAR);
-
   // add/replace in _config[]
   char new_config[MAX_DYNAMIC_CONFG];
   new_config[0] = 0;
 
   int keylen = strlen(key);
-  for (int i = 0; i < n; i++) {
-    const char* item = parts[i];
-    if (item[keylen] == KEY_SEP_CHAR && memcmp(item, key, keylen) == 0) {
+  char* cursor;
+  for (char* item = strtok_r(tmp, PROP_SEP_STR, &cursor); item; item = strtok_r(nullptr, PROP_SEP_STR, &cursor)) {
+    if (strncmp(item, key, keylen) == 0 && item[keylen] == KEY_SEP_CHAR) {
       // key exists, so omit old value from this pass (will append new value at end)
     } else {
       if (new_config[0]) {
@@ -60,13 +55,10 @@ bool DynamicConfigSerializer::getByKey(const char* key, char* value, size_t max_
   char tmp[MAX_DYNAMIC_CONFG];
   strcpy(tmp, _config);  // make a (modifiable) copy
 
-  const char* parts[8];
-  int n = mesh::Utils::parseTextParts(tmp, parts, 8, PROP_SEP_CHAR);
-
   int keylen = strlen(key);
-  for (int i = 0; i < n; i++) {
-    const char* item = parts[i];
-    if (item[keylen] == KEY_SEP_CHAR && memcmp(item, key, keylen) == 0) {
+  char* cursor;
+  for (char* item = strtok_r(tmp, PROP_SEP_STR, &cursor); item; item = strtok_r(nullptr, PROP_SEP_STR, &cursor)) {
+    if (strncmp(item, key, keylen) == 0 && item[keylen] == KEY_SEP_CHAR) {
       strncpy(value, &item[keylen+1], max_len);
       value[max_len] = 0;
       return true;
@@ -80,11 +72,8 @@ void DynamicConfigSerializer::structure() {
     char tmp[MAX_DYNAMIC_CONFG];
     strcpy(tmp, _config);  // make a (modifiable) copy
 
-    const char* parts[8];
-    int n = mesh::Utils::parseTextParts(tmp, parts, 8, PROP_SEP_CHAR);
-
-    for (int i = 0; i < n; i++) {
-      char* item = (char *) parts[i];
+    char* cursor;
+    for (char* item = strtok_r(tmp, PROP_SEP_STR, &cursor); item; item = strtok_r(nullptr, PROP_SEP_STR, &cursor)) {
       char* eq = strchr(item, KEY_SEP_CHAR);
       if (eq) {
         *eq = 0;   // replace separator with null terminator

@@ -47,6 +47,10 @@ endings. Run `password <new-password>` to set an admin password, then
 `eth.status` to see the DHCP address. Connect with `nc <board-ip> 23` and enter
 the password. Use a trusted LAN because the text console sends it in plaintext.
 
+Use `eth.status` over USB to distinguish a stopped driver, a missing link, DHCP in progress and an assigned address. `eth restart` cycles the Ethernet driver and DHCP without rebooting the radio. `set eth off` and `set eth on` persist across boots. Disabling Ethernet drops its network connections. Enable it again over USB or another available management connection.
+
+The board checks the driver every five seconds and retries a failed startup after 30 seconds. A missing cable or a pending DHCP lease leaves a running driver alone. A failed operation and its ESP-IDF error appear in `eth.status`.
+
 The Ethernet companion targets serve the binary companion protocol on TCP port 5000.
 
 ## Fixed repeater location

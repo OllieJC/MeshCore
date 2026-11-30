@@ -131,12 +131,8 @@ void setup() {
   ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION);
 #endif
 
-#ifdef ETHERNET_ENABLED
-  #ifdef ETHERNET_USE_ESP32_EMAC
-  ethernet_cli.begin();
-  #else
+#if defined(ETHERNET_ENABLED) && !defined(ETHERNET_USE_ESP32_EMAC)
   ethernet_start_task();
-  #endif
 #endif
 
   // send out initial zero hop Advertisement to the mesh

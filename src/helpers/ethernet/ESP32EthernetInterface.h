@@ -11,8 +11,6 @@
 class ESP32EthernetInterface : public SerialWifiInterface {
 public:
   void begin() {
-    if (ETH.begin()) {
-      SerialWifiInterface::begin(ETHERNET_TCP_PORT);
-    }
+    SerialWifiInterface::begin(ETHERNET_TCP_PORT);
   }
 };

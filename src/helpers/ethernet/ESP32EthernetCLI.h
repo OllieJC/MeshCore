@@ -16,10 +16,6 @@ class ESP32EthernetCLI {
 public:
   explicit ESP32EthernetCLI(uint16_t port) : port(port), server(port) {}
 
-  void begin() {
-    if (!ETH.begin()) Serial.println("Ethernet driver failed to start");
-  }
-
   bool readCommand(char* command, size_t capacity, const char* password) {
     IPAddress ip = ETH.linkUp() ? ETH.localIP() : IPAddress();
     if (ip != address) {

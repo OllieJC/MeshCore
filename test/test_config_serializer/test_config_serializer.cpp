@@ -243,6 +243,21 @@ TEST(DynamicConfigSerializer, GetSet_Basic) {
     EXPECT_STREQ("Scott", tmp);
 }
 
+TEST(DynamicConfigSerializer, NetworkSwitchesPreserveExistingCustomSettings) {
+    DynamicConfigSerializer data;
+    for (const char* key : {"a","b","c","d","e","f","g","h"}) ASSERT_TRUE(data.setByKey(key, "1"));
+    ASSERT_TRUE(data.setByKey("eth", "off"));
+    ASSERT_TRUE(data.setByKey("web", "off"));
+    ASSERT_TRUE(data.setByKey("eth", "on"));
+    char value[4];
+    EXPECT_TRUE(data.getByKey("a", value, 3));
+    EXPECT_STREQ(value, "1");
+    EXPECT_TRUE(data.getByKey("web", value, 3));
+    EXPECT_STREQ(value, "off");
+    EXPECT_TRUE(data.getByKey("eth", value, 3));
+    EXPECT_STREQ(value, "on");
+}
+
 TEST(DynamicConfigSerializer, Set_Replaces) {
     DynamicConfigSerializer data;
 
