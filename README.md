@@ -13,7 +13,7 @@ general project, hardware support, and getting-started guide.
 
 ### Network console
 
-Wi-Fi and Ethernet builds can be managed in a browser using the node's admin password or active Bluetooth PIN. [Network console guide](./docs/web-console.md).
+Wi-Fi and Ethernet builds can be managed in a browser using the node's admin password or active Bluetooth PIN. The Firmware tab shows the installed build and accepts application updates on supported boards. [Network console guide](./docs/web-console.md).
 
 ### 📡 Packet filter
 

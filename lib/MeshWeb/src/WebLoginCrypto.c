@@ -90,13 +90,14 @@ int webBoxOpenDigest(uint8_t digest[64], const uint8_t box[80], const uint8_t no
 #endif
 }
 
-int webDigestMatches(const uint8_t digest[64], const uint8_t nonce[24], const char* credential) {
+int webDigestMatches(const uint8_t digest[64], const uint8_t nonce[24], const char* credential, const uint8_t* imageHash) {
   if (!credential) return 0;
   size_t len = strlen(credential);
   if (len == 0 || len > 15) return 0; // MeshCore's credential store is 16 bytes including NUL.
-  uint8_t salted[24 + 15], expected[64];
+  uint8_t salted[24 + 15 + 32], expected[64];
   memcpy(salted, nonce, 24);
   memcpy(salted + 24, credential, len);
+  if (imageHash) { memcpy(salted + 24 + len, imageHash, 32); len += 32; }
 #if WEB_SODIUM
   crypto_hash_sha512(expected, salted, 24 + len);
 #else

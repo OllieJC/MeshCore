@@ -56,7 +56,7 @@ bool WebLogin::issue(uint32_t now, RandomBytes random, JsonDocument& out) {
 }
 
 bool WebLogin::verify(uint32_t now, JsonObjectConst input, const WebCredentials& credentials,
-                      char (&matched)[16]) {
+                      char (&matched)[16], const uint8_t* imageHash) {
   matched[0] = 0;
   uint8_t nonce[24];
   if (!getHex(input["nonce"], nonce)) return false;
@@ -67,12 +67,12 @@ bool WebLogin::verify(uint32_t now, JsonObjectConst input, const WebCredentials&
     uint8_t clientKey[32], box[80], digest[64];
     if (input.size() != 3 || !getHex(input["clientPublicKey"], clientKey) ||
         !getHex(input["proof"], box) || !webBoxOpenDigest(digest, box, nonce, clientKey, secret)) return false;
-    if (webDigestMatches(digest, nonce, credentials.password)) {
+    if (webDigestMatches(digest, nonce, credentials.password, imageHash)) {
       strcpy(matched, credentials.password);
       return true;
     }
     if (credentials.formatPin(matched)) {
-      if (webDigestMatches(digest, nonce, matched)) return true;
+      if (webDigestMatches(digest, nonce, matched, imageHash)) return true;
       memset(matched, 0, sizeof(matched));
     }
     return false;

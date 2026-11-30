@@ -3,6 +3,8 @@
 
 namespace {
 // Vectors generated with TweetNaCl.js 1.0.3. Deterministic keys are test-only.
+const char* firmwarePinBox = "f5ce85cd7157c891183f01b28dfeb9db20b590946728aed45f64b277464839144e8dba7ee21fd361"
+                          "a2da2208b92ef8e8526963179cdb5c659da7ff1d7c2ff5d13d56ac1362e9414b8d878b10da318b8b";
 const char* clientKey = "47b57d8ec896d23376caaf0450ad25a8ce2900de1a8edc913249498795d44941";
 const char* passwordBox =
   "e1ef5463d2cccfba08cdc740143cf3dc1d8ad1fa2d649f4b40cec440bbb07b3af863114a4fcbecca"
@@ -92,4 +94,36 @@ TEST_F(LoginProof, CannotIssueWithFailedEntropy) {
   EXPECT_FALSE(fresh.issue(0, [](uint8_t*,size_t) { return false; }, empty));
   EXPECT_TRUE(empty.isNull());
 }
+}
+
+TEST_F(LoginProof, FirmwareProofBindsCredentialToImageAndIsSingleUse) {
+  // Independent PyNaCl vector using the fixture challenge and image hash bytes 0..31.
+  request["clientPublicKey"] = "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36";
+  request["proof"] = "0147ea90a5809bc30ba474e3b3c063e9669579c15ecb3afd705edfb75bedf5af229c38d09b296e8"
+                     "f617927ba41cf3f7c8b6d313b8b6369793ee4b848c29745db6413eddf00c6a0b8d3e6f0cf053c9d5e";
+  uint8_t sha[32];
+  for (unsigned i = 0; i < sizeof(sha); ++i) sha[i] = i;
+  EXPECT_TRUE(login.verify(0, request.as<JsonObjectConst>(), credentials, matched, sha));
+  EXPECT_FALSE(login.verify(0, request.as<JsonObjectConst>(), credentials, matched, sha));
+}
+
+TEST_F(LoginProof, LoginProofCannotAuthoriseAnImage) {
+  const uint8_t sha[32] = {};
+  EXPECT_FALSE(login.verify(0, request.as<JsonObjectConst>(), credentials, matched, sha));
+}
+
+TEST_F(LoginProof, FirmwarePinProofRejectsADifferentImage) {
+  request["clientPublicKey"] = "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36";
+  request["proof"] = firmwarePinBox;
+  uint8_t hash[32] = {};
+  EXPECT_FALSE(login.verify(0, request.as<JsonObjectConst>(), credentials, matched, hash));
+}
+
+TEST_F(LoginProof, ActivePinCanAuthoriseFirmware) {
+  request["clientPublicKey"] = "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36";
+  uint8_t hash[32];
+  request["proof"] = firmwarePinBox;
+  for (unsigned i = 0; i < sizeof(hash); ++i) hash[i] = i;
+  EXPECT_TRUE(login.verify(0, request.as<JsonObjectConst>(), credentials, matched, hash));
+  EXPECT_STREQ(matched, "012345");
 }

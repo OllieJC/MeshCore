@@ -2,21 +2,27 @@
 
 #include "WebSession.h"
 #include <stdlib.h>
+#include <memory>
 #include <string.h>
 #include <strings.h>
 
 // One bounded HTTP/1.x request per connection. Retain only the headers we use.
 struct HttpRequest {
-  enum Result { Pending, Ready, Invalid };
+  enum Result { Pending, Ready, Upload, Invalid };
   static constexpr size_t maxBody = 640;
   char data[maxBody + 1] = {};
+  char digest[65] = {};
+  std::unique_ptr<char[]> proof; // Allocated only for a direct firmware upload.
+  bool binary = false;
   char path[32] = {};
   WebSession::Token token = {};
   size_t used = 0, total = 0, length = 0;
   bool body = false, post = false, json = false, hasLength = false;
 
   void reset() {
-    path[0] = token[0] = 0;
+    path[0] = token[0] = digest[0] = 0;
+    proof.reset();
+    binary = false;
     used = total = length = 0;
     body = post = json = hasLength = false;
   }
@@ -57,7 +63,9 @@ struct HttpRequest {
       strcpy(path, start);
     } else if (!data[0]) {
       if (!post) return length ? Invalid : Ready;
-      if (!json || !hasLength || !length) return Invalid;
+      if (!hasLength || !length) return Invalid;
+      if (!strcmp(path, "/api/firmware/upload")) return binary && digest[0] ? Upload : Invalid;
+      if (!json || length > maxBody) return Invalid;
       body = true;
     } else {
       char* value = strchr(data, ':');
@@ -68,9 +76,23 @@ struct HttpRequest {
         if (hasLength || !*value || strspn(value, "0123456789") != strlen(value)) return Invalid;
         hasLength = true;
         length = strtoul(value, nullptr, 10);
-        if (length > maxBody) return Invalid;
+        if (length > maxBody && strcmp(path, "/api/firmware/upload")) return Invalid;
       } else if (!strcasecmp(data, "Transfer-Encoding")) return Invalid;
-      else if (!strcasecmp(data, "Content-Type")) json = !strcasecmp(value, "application/json");
+      else if (!strcasecmp(data, "Content-Type")) {
+        if (json || binary) return Invalid;
+        json = !strcasecmp(value, "application/json");
+        binary = !strcasecmp(value, "application/octet-stream");
+        if (!json && !binary) return Invalid;
+      } else if (!strcasecmp(data, "X-Firmware-Proof")) {
+        const size_t len = strlen(value);
+        if (proof || strcmp(path, "/api/firmware/upload") || !len || len > 350) return Invalid;
+        proof.reset(new (std::nothrow) char[len + 1]);
+        if (!proof) return Invalid;
+        memcpy(proof.get(), value, len + 1);
+      } else if (!strcasecmp(data, "X-Firmware-SHA256")) {
+        if (digest[0] || strlen(value) != 64 || strspn(value, "0123456789abcdefABCDEF") != 64) return Invalid;
+        memcpy(digest, value, sizeof(digest));
+      }
       else if (!strcasecmp(data, "Cookie")) cookie(value);
     }
     return Pending;

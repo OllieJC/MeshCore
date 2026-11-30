@@ -22,5 +22,5 @@ public:
   void expire(uint32_t now);
   bool issue(uint32_t now, RandomBytes random, JsonDocument& out);
   bool verify(uint32_t now, JsonObjectConst input, const WebCredentials& credentials,
-              char (&matched)[16]);
+              char (&matched)[16], const uint8_t* imageHash = nullptr);
 };

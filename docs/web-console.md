@@ -17,14 +17,50 @@ Run `web` in the CLI to check build support and see whether the console is off, 
 
 The existing binary companion and Ethernet CLI ports keep serving their clients. On ESP32 builds with Wi-Fi OTA, `start ota` hands port 80 to the existing update server until reboot. Follow the update URL in the CLI reply. Set `-D MESH_WEB=0` to omit the console from a network build.
 
+## Firmware
+
+Open **Firmware** to see the running version, build date, board and PlatformIO target. Choose the application `.bin` for that exact target and select **Install and reboot**. Use the application image produced by `build.sh`. Keep `-merged.bin` for a full USB flash. After the node returns, reload the tab to confirm the installed version.
+
+ESP32 builds stream the application into the inactive OTA partition. Repeaters use the existing battery gate, SHA-256 verification and radio-health rollback. A transfer that stalls for 15 seconds is cancelled. An incomplete image, wrong target or checksum failure leaves the current firmware running. An ESP32 board without a second application partition shows build information only. Pico W uses PicoOTA and requires enough free LittleFS space for the raw image. Its stock 512 KiB filesystem is smaller than the current Wi-Fi companion application, so that configuration needs a USB UF2 update. nRF52 Ethernet builds offer build information and use their existing USB or Bluetooth DFU update path.
+
+### Direct upload
+
+From the checkout, install PyNaCl in your Python environment and run the uploader. Enter the admin password or an active Bluetooth PIN at the prompt. A successful upload restarts the device.
+
+```sh
+python3 -m pip install PyNaCl
+python3 scripts/web-ota.py http://10.20.21.70 Olimex_ESP32_PoE_SX1262_repeater-VERSION.bin
+```
+
+For automation, pass `--password-stdin` and pipe one credential line from your secret store. A mounted secret file works directly:
+
+```sh
+python3 scripts/web-ota.py --password-stdin http://10.20.21.70 firmware.bin < /run/secrets/meshcore_admin
+```
+
+The uploader gets a challenge from `POST /api/challenge`, then sends the raw file in a single `POST /api/firmware/upload`. It supplies `Content-Type: application/octet-stream`, an exact `Content-Length`, and `X-Firmware-SHA256` containing the full file’s 64-digit hex digest. The `X-Firmware-Proof` header contains compact JSON with the same fields as login. For this operation the boxed plaintext is `SHA-512(nonce_bytes || credential_utf8 || file_sha256_bytes)`. This binds the single-use proof to the selected file and keeps the password or PIN out of the request. Use a trusted LAN and obtain the image from a trusted source.
+
+With an existing signed-in session in a curl cookie jar, the same endpoint accepts:
+
+```sh
+image=Olimex_ESP32_PoE_SX1262_repeater-VERSION.bin
+digest=$(shasum -a 256 "$image" | cut -d ' ' -f 1)
+curl --fail-with-body --cookie cookies.txt -H 'Expect:' \
+  -H 'Content-Type: application/octet-stream' -H "X-Firmware-SHA256: $digest" \
+  --data-binary "@$image" http://10.20.21.70/api/firmware/upload
+```
+
+A successful upload returns HTTP 200 with `{"rebooting":true}` after verification and boot selection. A connection loss after verification can coincide with the reboot. Check the running version before retrying.
+
 ## JSON API
 
-All API requests use POST with `Content-Type: application/json`. Send the session cookie on every call after login. The request body limit is 640 bytes. All text, including CLI replies, is encoded as JSON.
+JSON requests use POST with `Content-Type: application/json`. Send the session cookie on every call after login. The request body limit is 640 bytes. All text, including CLI replies, is encoded as JSON.
 
 | Path | Request | Response |
 | --- | --- | --- |
 | `/api/challenge` | `{}` | Fresh 24-byte nonce and the node's 32-byte public key, both hex |
 | `/api/login` | `{"nonce":"…","clientPublicKey":"…","proof":"…"}` | Session cookie and dashboard snapshot |
+| `/api/firmware` | `{}` | Running version, build date, board, target and maximum upload size in bytes |
 | `/api/state` | `{}` | Build role, name, board, radio settings, readings and role-specific statistics |
 | `/api` | `{"commands":["set tx 10","get tx"],"state":true}` | Ordered CLI `replies` and optional updated dashboard in one response |
 | `/api/logout` | `{}` | Deletes this browser's cookie |

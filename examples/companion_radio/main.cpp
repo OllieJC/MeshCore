@@ -294,7 +294,7 @@ void setup() {
 
 void loop() {
 #if MESH_WEB
-  serveMeshWeb(nodeweb::credentials, nodeweb::api);
+  serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif
   the_mesh.loop();
   interface_manager.loop();

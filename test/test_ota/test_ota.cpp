@@ -1766,3 +1766,14 @@ int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST_F(OtaTest, WebUploadCanSelectVerifiedImageBeforeReplyAndReboot) {
+  const auto image = testImage(64);
+  EXPECT_FALSE(ota.selectForBoot(nullptr));
+  ASSERT_TRUE(beginLocal(ota, image));
+  ASSERT_TRUE(ota.appendLocalStage(image.data(), image.size()));
+  ASSERT_TRUE(ota.finishLocalStage(nullptr));
+  ASSERT_TRUE(ota.selectForBoot(nullptr));
+  EXPECT_TRUE(slot.set_boot_called);
+  EXPECT_TRUE(fs.exists(OTA_PEND_FILE));
+}

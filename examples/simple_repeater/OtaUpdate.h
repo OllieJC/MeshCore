@@ -324,24 +324,7 @@ static_assert(OTA_STATUS_BODY_FIXED == 98, "OP_STATUS_REPORT field order");
 #define OTA_ERR_COMPRESS   9        // compressed literal stream failed
 
 
-// The staging slot engine's only view of flash, so the session machine is
-// host-testable. The ESP32 implementation wraps esp_ota_*; host tests inject
-// a RAM-backed fake.
-class OtaSlotIo {
-public:
-  virtual ~OtaSlotIo() {}
-  virtual uint32_t slotSize() const = 0;            // inactive slot size, bytes
-  virtual uint32_t sourceSize() const = 0;          // running slot size, bytes
-  virtual bool beginWrite(uint32_t image_size) = 0; // esp_ota_begin()
-  virtual bool append(const uint8_t* data, size_t len) = 0;   // esp_ota_write()
-  virtual bool readSource(uint32_t off, uint8_t* out, size_t len) = 0;
-  virtual bool readStaged(uint32_t off, uint8_t* out, size_t len) = 0;
-  virtual bool endWrite() = 0;                      // esp_ota_end()
-  virtual void abortWrite() = 0;                    // esp_ota_abort()
-  // Point the bootloader at the inactive slot (esp_ota_set_boot_partition()).
-  // The engine calls this for apply (flip forward) and rollback (flip back).
-  virtual bool setInactiveAsBoot() = 0;
-};
+#include <helpers/OtaSlot.h>
 
 // Zero-hop transport for the boot health probe (PAYLOAD_TYPE_RAW_CUSTOM,
 // OP_NOP). The transfer itself never uses it — ops travel inside REQ/RESPONSE.
@@ -382,6 +365,8 @@ public:
   // CLI handler for everything after the "ota" verb (see otaCLI()).
   void formatStatus(char* reply, size_t reply_size);
   bool stageCommand(const char* size_tok, const char* sha_tok, const char* ver_tok, char* reply);
+  bool selectForBoot(char* reply);
+  uint32_t sessionId() const { return _session_id; }
   bool applyCommand(char* reply);
   bool abortCommand(char* reply);
   bool rollbackCommand(char* reply);

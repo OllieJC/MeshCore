@@ -233,6 +233,15 @@ protected:
   void sendFloodReply(mesh::Packet* packet, unsigned long delay_millis, uint8_t path_hash_size);
 
 public:
+  OtaUpdate& firmwareUpdater() { return ota; }
+  bool firmwareFetchActive() const {
+#ifdef WITH_MQTT_OBSERVER
+    return onlineOta.needsAwake();
+#else
+    return false;
+#endif
+  }
+
   // Boot-time OTA verdict, called from setup() before the radio and mesh start.
   void otaEarlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board) {
     ota.earlyBootCheck(fs, board);

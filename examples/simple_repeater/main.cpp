@@ -148,7 +148,7 @@ void loop() {
   #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
   if (ethernet_running)
   #endif
-    serveMeshWeb(nodeweb::credentials, nodeweb::api);
+    serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif
   // Handle Serial CLI
   int len = strlen(command);
@@ -238,7 +238,11 @@ void loop() {
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
 #endif
-  if (the_mesh.getNodePrefs()->powersaving_enabled && !the_mesh.hasPendingWork()) {
+  if (the_mesh.getNodePrefs()->powersaving_enabled && !the_mesh.hasPendingWork()
+#if MESH_WEB
+      && !meshWebUpdating()
+#endif
+  ) {
     uint32_t sleep_ms = the_mesh.getSleepMs();
 #if defined(NRF52_PLATFORM)
     if (sleep_ms) board.sleepMs(sleep_ms);

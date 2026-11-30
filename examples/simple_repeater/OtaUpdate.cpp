@@ -174,64 +174,6 @@ static size_t finishReport(uint8_t* out, uint8_t op, size_t body_len) {
   return sealFrame(out, 3 + body_len);
 }
 
-// ------------------------------------------------------------------ slot io
-
-#if defined(ESP32)
-
-// The only code in this file that knows about partitions. Wraps esp_ota_*;
-// everything else is flash-agnostic and host-tested against a fake.
-class Esp32SlotIo : public OtaSlotIo {
-  const esp_partition_t* _inactive = esp_ota_get_next_update_partition(nullptr);
-  const esp_partition_t* _running = esp_ota_get_running_partition();
-  esp_ota_handle_t _handle = 0;
-  bool _begun = false;
-
-public:
-  Esp32SlotIo() = default;   // partitions looked up statically at load
-
-  uint32_t slotSize() const override { return _inactive ? _inactive->size : 0; }
-  uint32_t sourceSize() const override { return _running ? _running->size : 0; }
-
-  bool beginWrite(uint32_t image_size) override {
-    _begun = false;
-    if (_inactive == nullptr) return false;
-    if (esp_ota_begin(_inactive, image_size, &_handle) != ESP_OK) {
-      _handle = 0;
-      return false;
-    }
-    _begun = true;
-    return true;
-  }
-  bool append(const uint8_t* data, size_t len) override {
-    return esp_ota_write(_handle, data, len) == ESP_OK;
-  }
-  bool readSource(uint32_t off, uint8_t* out, size_t len) override {
-    return _running != nullptr && esp_partition_read(_running, off, out, len) == ESP_OK;
-  }
-  bool readStaged(uint32_t off, uint8_t* out, size_t len) override {
-    return _inactive != nullptr && esp_partition_read(_inactive, off, out, len) == ESP_OK;
-  }
-  bool endWrite() override {
-    if (!_begun) return false;
-    bool ok = esp_ota_end(_handle) == ESP_OK;
-    _handle = 0;
-    _begun = false;
-    return ok;
-  }
-  void abortWrite() override {
-    if (_handle != 0) {
-      esp_ota_abort(_handle);
-      _handle = 0;
-    }
-    _begun = false;
-  }
-  bool setInactiveAsBoot() override {
-    return _inactive != nullptr && esp_ota_set_boot_partition(_inactive) == ESP_OK;
-  }
-};
-
-#endif   // ESP32
-
 // SHA-256 over `size` bytes of one slot, read in 1 KB slices. Shared by the
 // OP_END verification (staged) and hashRunningImage() (running).
 static bool hashSlot(OtaSlotIo* io, bool staged, uint32_t start, uint32_t size, uint8_t out[32]) {
@@ -1250,7 +1192,7 @@ void OtaUpdate::noteOnlineError(uint8_t err, char* reply) {
   }
 }
 
-bool OtaUpdate::applyCommand(char* reply) {
+bool OtaUpdate::selectForBoot(char* reply) {
   if (_state != State::Ready) {
     cliSay(reply, "Err - no verified staging (see ota status)");
     return false;
@@ -1259,11 +1201,17 @@ bool OtaUpdate::applyCommand(char* reply) {
     cliSay(reply, "Err - could not arm boot health marker");
     return false;
   }
-  if (!flipAndReboot(_io, _board)) {
+  if (!_io || !_io->setInactiveAsBoot()) {
     deletePend();   // nothing booted: the marker would only owe a phantom verdict
     cliSay(reply, "Err - could not set boot partition");
     return false;
   }
+  return true;
+}
+
+bool OtaUpdate::applyCommand(char* reply) {
+  if (!selectForBoot(reply)) return false;
+  if (_board != nullptr) _board->reboot();
   cliSay(reply, "OK - applied; rebooting");
   return true;
 }

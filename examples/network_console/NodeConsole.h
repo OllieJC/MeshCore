@@ -10,6 +10,8 @@
   #include "CompanionConsole.h"
 #endif
 
+#include "FirmwareConsole.h"
+
 namespace nodeweb {
 WebCredentials credentials() {
   const char* password = the_mesh.getNodePrefs()->password;
@@ -84,6 +86,20 @@ void snapshot(JsonDocument& out) {
 }
 
 const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
+  if (!strcmp(path, "/api/firmware")) {
+    out["version"] = FIRMWARE_VERSION;
+    out["built"] = FIRMWARE_BUILD_DATE;
+    out["board"] = board.getManufacturerName();
+    out["target"] = MESH_WEB_TARGET;
+    const WebFirmware* updater = firmware();
+    out["capacity"] = updater ? updater->capacity() : 0;
+#ifdef NRF52_PLATFORM
+    out["updateHint"] = "Use USB or the board’s Bluetooth DFU updater.";
+#elif defined(RP2040_PLATFORM)
+    out["updateHint"] = "Use a USB UF2 update when there is insufficient staging space.";
+#endif
+    return nullptr;
+  }
   if (!strcmp(path, "/api/state")) {
     snapshot(out);
     return nullptr;

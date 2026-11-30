@@ -40,7 +40,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="64"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
-<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button></nav>
+<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button></nav>
 <section id="overview">
 <div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form></article>
 <article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
@@ -50,9 +50,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <article class="wide"><h2>Recent messages</h2><div id="messages" aria-live="polite"></div></article></div></section>
 <section id="contacts" hidden><article><h2>Users and devices</h2><div id="people"></div><button id="more" hidden>Load more</button></article></section>
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
+<section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
+<article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
+<details id="firmwareApi" hidden><summary>Upload from the command line</summary><p>From the MeshCore checkout, run the uploader and enter the credential you use to sign in.</p><code id="uploadCommand"></code><p>It posts the binary and a single-use proof to <code>/api/firmware/upload</code>. The same endpoint accepts a signed-in session cookie.</p></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
 <script src="vendor/tweetnacl-js/nacl.min.js"></script>
+<script src="vendor/js-sha256/sha256.min.js"></script>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
@@ -78,6 +82,8 @@ function signedOut(options) {
   el('gate').hidden = false;
   for (const id of ['history','messages','people','channels','target','sensors','stats','name','board','filter']) el(id).replaceChildren();
   for (const id of ['login','join','compose','term','radio']) el(id).reset();
+  el('upload').reset(); el('upload').hidden = el('firmwareApi').hidden = true;
+  el('buildInfo').replaceChildren(); el('uploadStatus').textContent = '';
   el('credential').focus();
 }
 async function api(path, data = {}) {
@@ -191,6 +197,18 @@ async function selectTab(id) {
     if (generation === gen) { channels(data); messages(data); schedule(); }
   }
   if (id === 'contacts') { offset = 0; await readContacts(); }
+  if (id === 'firmware') {
+    const info = await api('/firmware');
+    if (generation !== gen) return;
+    const list = el('buildInfo'); list.replaceChildren();
+    for (const [key,value] of [['Version',info.version],['Built',info.built],['Board',info.board],['Target',info.target]]) metric(list,key,value);
+    if (info.capacity) metric(list,'Maximum upload',Math.floor(info.capacity / 1024).toLocaleString()+' KiB');
+    el('upload').hidden = el('firmwareApi').hidden = !info.capacity;
+    el('image').dataset.capacity = info.capacity;
+    el('image').dataset.target = info.target;
+    el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
+    el('uploadCommand').textContent = 'python3 scripts/web-ota.py '+location.origin+' '+info.target+'-VERSION.bin';
+  }
   if (id === 'terminal') el('cmd').focus();
 }
 tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
@@ -222,6 +240,32 @@ form('login',async () => {
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
 el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));
+form('upload',async () => {
+  const picker = el('image'), file = picker.files[0], status = el('uploadStatus');
+  if (!file || !file.size || file.size > Number(picker.dataset.capacity)) throw Error('Choose an image that fits the update slot.');
+  if (!file.name.toLowerCase().endsWith('.bin') || /-merged\.bin$/i.test(file.name)) throw Error('Choose the application .bin for '+picker.dataset.target+'.');
+  if (!confirm('Install '+file.name+' on '+state.name+' and reboot?')) return;
+  status.textContent = 'Calculating checksum…';
+  const digest = sha256(await file.arrayBuffer());
+  await new Promise((resolve,reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST','/api/firmware/upload');
+    xhr.setRequestHeader('Content-Type','application/octet-stream');
+    xhr.setRequestHeader('X-Firmware-SHA256',digest);
+    xhr.upload.onprogress = e => {
+      status.textContent = e.loaded === file.size ? 'Verifying image…' : 'Uploading '+Math.floor(100*e.loaded/file.size)+'%';
+    };
+    xhr.onerror = () => reject(Error('Connection lost. Reconnect and check the installed version.'));
+    xhr.onload = () => {
+      let result = {}; try { result = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 401) signedOut(result);
+      if (xhr.status !== 200 || !result.rebooting) reject(Error(result.error || 'Update failed'));
+      else resolve();
+    };
+    xhr.send(file);
+  }).catch(error => { status.textContent = ''; throw error; });
+  el('upload').reset(); status.textContent = 'Update verified. The node is rebooting. Reload to check the installed version.';
+});
 form('radio',async () => {
   const commands = [];
   if (Number(el('tx').value) !== state.tx) commands.push('set tx '+el('tx').value);

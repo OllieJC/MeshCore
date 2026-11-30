@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ArduinoJson.h>
+#include "WebFirmware.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,7 +25,8 @@ struct WebCredentials {
 using WebApi = const char* (*)(const char* path, JsonObjectConst input, JsonDocument& output);
 using GetWebCredentials = WebCredentials (*)();
 
-void serveMeshWeb(GetWebCredentials getCredentials, WebApi api);
+bool meshWebUpdating();
+void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmware* firmware = nullptr);
 
 #ifdef ESP32
 void meshWebStartOTA();

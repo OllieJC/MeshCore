@@ -143,3 +143,36 @@ int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(WebConsole, StreamsOnlyTheFirmwareEndpointAfterCompleteHeaders) {
+  const std::string checksum(64, 'a');
+  const std::string headers = " HTTP/1.1\r\nContent-Type: application/octet-stream\r\n"
+      "Content-Length: 1340000\r\nX-Firmware-SHA256: " + checksum + "\r\n";
+  HttpRequest req;
+  EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "X-Firmware-Proof: {}\r\n"), HttpRequest::Pending);
+  EXPECT_EQ(feed(req, "\r\n"), HttpRequest::Upload);
+  EXPECT_STREQ(req.proof.get(), "{}");
+  EXPECT_EQ(req.length, 1340000u);
+  req.reset();
+  EXPECT_FALSE(req.proof);
+  EXPECT_EQ(feed(req, "POST /api/state" + headers + "\r\n"), HttpRequest::Invalid);
+  req.reset();
+  EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "X-Firmware-SHA256: " + checksum + "\r\n\r\n"), HttpRequest::Invalid);
+  req.reset();
+  EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "Transfer-Encoding: chunked\r\n\r\n"), HttpRequest::Invalid);
+}
+
+TEST(WebConsole, ChecksTargetAndApplicationHeaderAcrossReadBoundaries) {
+  FirmwareTargetCheck check;
+  const char data[] = "other_target_suffix\0Olimex_repeater";
+  for (auto c : data) check.feed(reinterpret_cast<const uint8_t*>(&c), 1, "Olimex_repeater");
+  EXPECT_TRUE(check.matched());
+  check.reset();
+  check.feed(reinterpret_cast<const uint8_t*>(data), sizeof(data), "Olimex");
+  EXPECT_FALSE(check.matched());
+  uint8_t header[36] = {0xe9};
+  EXPECT_FALSE(check.espAppHeader(0, header, sizeof(header)));
+  memcpy(header + 32, "\x32\x54\xcd\xab", 4);
+  EXPECT_TRUE(check.espAppHeader(0, header, 33));
+  EXPECT_TRUE(check.espAppHeader(33, header + 33, 3));
+}
