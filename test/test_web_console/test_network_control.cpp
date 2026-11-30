@@ -7,15 +7,22 @@ TEST(NetworkControl, RetriesStoppedDriverWithBackoffAndDoesNotCycleHealthyDriver
   EthernetWatch watch;
   uint32_t now = UINT32_MAX - 100;
   watch.schedule(now);
+  EXPECT_TRUE(watch.due(now));
   EXPECT_EQ(watch.check(now, true, false), EthernetWatch::Start);
+  now += 40;  // Retry time is measured from completion of the failed operation.
   watch.completed(now, EthernetWatch::Start, false);
-  EXPECT_FALSE(watch.due(now + 29999));
-  now += 30000;
+  EXPECT_FALSE(watch.due(now + 59999));
+  now += 60000;
   EXPECT_TRUE(watch.due(now));
   EXPECT_EQ(watch.check(now, true, false), EthernetWatch::Start);
   watch.completed(now, EthernetWatch::Start, true);
-  EXPECT_EQ(watch.check(now + 5000, true, true), EthernetWatch::None);
-  EXPECT_EQ(watch.check(now + 10000, true, false), EthernetWatch::Start);
+  EXPECT_FALSE(watch.due(now + 59999));
+  now += 60000;
+  EXPECT_TRUE(watch.due(now));
+  EXPECT_EQ(watch.check(now, true, true), EthernetWatch::None);
+  EXPECT_FALSE(watch.due(now + 59999));
+  EXPECT_TRUE(watch.due(now + 60000));
+  EXPECT_EQ(watch.check(now + 60000, true, false), EthernetWatch::Start);
 }
 
 TEST(NetworkControl, RestartIsDeferredAndDisabledDriverRemainsStopped) {
@@ -27,9 +34,48 @@ TEST(NetworkControl, RestartIsDeferredAndDisabledDriverRemainsStopped) {
   EXPECT_FALSE(watch.due(749));
   EXPECT_EQ(watch.check(750, true, false), EthernetWatch::Start);
   watch.completed(750, EthernetWatch::Start, true);
-  EXPECT_EQ(watch.check(5750, false, true), EthernetWatch::Stop);
-  watch.completed(5750, EthernetWatch::Stop, true);
-  EXPECT_EQ(watch.check(6000, false, false), EthernetWatch::None);
+  watch.schedule(1250);
+  EXPECT_EQ(watch.check(1250, false, true), EthernetWatch::Stop);
+  watch.completed(1250, EthernetWatch::Stop, true);
+  EXPECT_EQ(watch.check(1500, false, false), EthernetWatch::None);
+  EXPECT_EQ(watch.check(61500, false, false), EthernetWatch::None);
+}
+
+TEST(NetworkControl, ManualRequestsSurviveBackgroundOperations) {
+  EthernetWatch watch;
+  ASSERT_EQ(watch.check(0, true, false), EthernetWatch::Start);
+  watch.schedule(500, true);  // Restart requested during boot.
+  watch.completed(2000, EthernetWatch::Start, true);
+  ASSERT_TRUE(watch.due(2000));
+  ASSERT_EQ(watch.check(2000, true, true), EthernetWatch::Stop);
+  watch.completed(2100, EthernetWatch::Stop, false);
+  EXPECT_FALSE(watch.due(62099));
+  ASSERT_TRUE(watch.due(62100));
+  ASSERT_EQ(watch.check(62100, true, true), EthernetWatch::Stop);
+  watch.schedule(62600);  // Operator disables Ethernet while the stop is in flight.
+  watch.completed(63000, EthernetWatch::Stop, true);
+  EXPECT_FALSE(watch.due(63249));
+  EXPECT_TRUE(watch.due(63250));
+  EXPECT_EQ(watch.check(63250, false, false), EthernetWatch::None);
+}
+
+TEST(NetworkControl, ManualEnableBypassesFailureBackoffAndKeepsItsReplyDelay) {
+  EthernetWatch watch;
+  ASSERT_EQ(watch.check(0, true, false), EthernetWatch::Start);
+  watch.schedule(600);
+  watch.completed(200, EthernetWatch::Start, false);
+  EXPECT_FALSE(watch.due(599));
+  ASSERT_TRUE(watch.due(600));
+  ASSERT_EQ(watch.check(600, true, false), EthernetWatch::Start);
+  watch.schedule(1200);  // Operator disables Ethernet during the retry.
+  watch.completed(900, EthernetWatch::Start, true);
+  EXPECT_FALSE(watch.due(1199));
+  ASSERT_EQ(watch.check(1200, false, true), EthernetWatch::Stop);
+  watch.schedule(1800);  // Re-enabled before the stop finishes.
+  watch.completed(1400, EthernetWatch::Stop, true);
+  EXPECT_FALSE(watch.due(1799));
+  ASSERT_TRUE(watch.due(1800));
+  EXPECT_EQ(watch.check(1800, true, false), EthernetWatch::Start);
 }
 
 TEST(NetworkControl, SwitchPersistsAndFailedWriteLeavesItsStateIntact) {

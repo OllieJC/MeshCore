@@ -1,6 +1,7 @@
 #ifdef ETHERNET_USE_ESP32_EMAC
 #include "OlimexEthernet.h"
 #include "EthernetWatch.h"
+#include <atomic>
 #include <ETH.h>
 #include <esp_eth_netif_glue.h>
 #include <driver/periph_ctrl.h>
@@ -17,6 +18,8 @@ esp_eth_handle_t driver;
 esp_netif_t* netif;
 bool attached;
 EthernetWatch watch;
+EthernetWatch::Action inFlight = EthernetWatch::None;
+std::atomic<bool> done{false};
 esp_err_t lastError;
 const char* stage = "initialization";
 #ifndef ETHERNET_TCP_PORT
@@ -92,6 +95,17 @@ esp_err_t start() {
   if (err != ESP_OK) esp_eth_stop(driver); // IDF can fail after entering its started state.
   return err;
 }
+
+void runDriver(void*) {
+  if (inFlight == EthernetWatch::Stop) {
+    stage = "driver stop";
+    lastError = esp_eth_stop(driver);
+    if (lastError == ESP_ERR_INVALID_STATE) lastError = ESP_OK;
+  } else lastError = start();
+  if (lastError != ESP_OK) Serial.printf("Ethernet %s failed: %s\n", stage, esp_err_to_name(lastError));
+  done.store(true, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
 }
 
 void configure(KeyValueStore* prefs) {
@@ -100,24 +114,37 @@ void configure(KeyValueStore* prefs) {
 }
 
 void loop() {
+  if (inFlight != EthernetWatch::None) {
+    if (!done.load(std::memory_order_acquire)) return;
+    watch.completed(millis(), inFlight, lastError == ESP_OK);
+    inFlight = EthernetWatch::None;
+  }
   uint32_t now = millis();
   if (!watch.due(now)) return;
   auto action = watch.check(now, setting.enabled, WiFi.getStatusBits() & ETH_STARTED_BIT);
   if (action == EthernetWatch::None) return;
-  if (action == EthernetWatch::Stop) {
-    stage = "driver stop";
-    lastError = esp_eth_stop(driver);
-    if (lastError == ESP_ERR_INVALID_STATE) lastError = ESP_OK;
-  } else lastError = start();
-  watch.completed(millis(), action, lastError == ESP_OK);
-  if (lastError != ESP_OK) Serial.printf("Ethernet %s failed: %s\n", stage, esp_err_to_name(lastError));
+  // PHY initialization can block. Allocate a worker only for actual driver operations.
+  inFlight = action;
+  done.store(false, std::memory_order_relaxed);
+  if (xTaskCreatePinnedToCore(runDriver, "olimex_eth", 4096, nullptr, tskIDLE_PRIORITY + 1,
+                              nullptr, 0) != pdPASS) {
+    inFlight = EthernetWatch::None;
+    stage = "worker allocation";
+    lastError = ESP_ERR_NO_MEM;
+    watch.completed(now, action, false);
+  }
 }
 
 bool command(const char* cmd, char* reply) {
   if (!strcmp(cmd, "eth.status")) {
+    int n = sprintf(reply, "Ethernet %s, driver ", setting.enabled ? "on" : "off");
+    if (inFlight != EthernetWatch::None) {
+      strcpy(reply + n, inFlight == EthernetWatch::Start ? "starting" : "stopping");
+      return true;
+    }
     int bits = WiFi.getStatusBits();
     const char* state = (bits & ETH_STARTED_BIT) ? "started" : "stopped";
-    int n = sprintf(reply, "Ethernet %s, driver %s", setting.enabled ? "on" : "off", state);
+    n += sprintf(reply + n, "%s", state);
     if (lastError != ESP_OK) {
       sprintf(reply + n, ", %s: %s", stage, esp_err_to_name(lastError));
     } else if (bits & ETH_CONNECTED_BIT) {
