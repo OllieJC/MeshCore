@@ -136,7 +136,7 @@ void setup() {
 
 void loop() {
 #if MESH_WEB
-  serveMeshWeb(nodeweb::authenticate, nodeweb::api);
+  serveMeshWeb(nodeweb::credentials, nodeweb::api);
 #endif
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "../../lib/MeshWeb/src/MeshWeb.h"
 #include "../../lib/MeshWeb/src/HttpRequest.h"
 #include "../../lib/MeshWeb/src/WebSession.h"
 #include <string>
@@ -48,12 +49,27 @@ TEST(WebConsole, AcceptsOnlyTheWholeNamedCookie) {
 }
 
 TEST(WebConsole, AcceptsEitherExistingCredentialIndependently) {
-  EXPECT_TRUE(webCredentialMatches("passphrase", "passphrase", 12345));
-  EXPECT_TRUE(webCredentialMatches("012345", "passphrase", 12345));
-  EXPECT_FALSE(webCredentialMatches("12345", "passphrase", 12345));
-  EXPECT_FALSE(webCredentialMatches("000000", "", 0));
-  EXPECT_FALSE(webCredentialMatches("", "", 0));
-  EXPECT_FALSE(webCredentialMatches("123456", "passphrase", 0));
+  const WebCredentials both{"passphrase", 12345};
+  const WebCredentials passwordOnly{"passphrase", 0};
+  const WebCredentials unconfigured{"", 0};
+  EXPECT_TRUE(both.matches("passphrase"));
+  EXPECT_TRUE(both.matches("012345"));
+  EXPECT_FALSE(both.matches("12345"));
+  EXPECT_FALSE(unconfigured.matches("000000"));
+  EXPECT_FALSE(unconfigured.matches(""));
+  EXPECT_FALSE(passwordOnly.matches("123456"));
+}
+
+TEST(WebConsole, SignInPromptOnlyAdvertisesAnActiveBluetoothPin) {
+  for (const uint32_t pin : {0u, 12345u}) {
+    WebCredentials credentials{"secret", pin};
+    JsonDocument prompt;
+    credentials.describeLogin(prompt);
+    EXPECT_EQ(prompt.size(), 1u);
+    ASSERT_TRUE(prompt["bluetoothPinLogin"].is<bool>());
+    EXPECT_EQ(prompt["bluetoothPinLogin"].as<bool>(), pin != 0);
+    EXPECT_EQ(prompt["bluetoothPinLogin"].as<bool>(), credentials.matches("012345"));
+  }
 }
 
 TEST(WebConsole, RotatesExpiresAndRevokesTheSessionAcrossMillisRollover) {

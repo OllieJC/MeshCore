@@ -2,7 +2,7 @@
 
 Open `http://<node-ip>/` from the same LAN. The node serves the whole page on port 80, including its styles and scripts. The theme follows the browser until you select Light or Dark. Credentials and traffic travel in cleartext over HTTP.
 
-Enter the node's admin password or, on a Bluetooth companion, its current six-digit pairing PIN. Either credential is sufficient. A display-generated PIN works. The browser receives an opaque, HTTP-only, same-site cookie for one hour. A new sign-in replaces the previous session. Signing out, changing the credential used to sign in, or restarting the node ends the session.
+Enter the node's admin password or, on a Bluetooth companion, its current six-digit pairing PIN. The sign-in form offers the Bluetooth PIN only when the node accepts one. A display-generated PIN works. The browser receives an opaque, HTTP-only, same-site cookie for one hour. A new sign-in replaces the previous session. Signing out, changing the credential used to sign in, or restarting the node ends the session.
 
 - For a **repeater, room server or sensor**, use the existing admin password. On the Olimex repeater, the existing LAN policy requires setting a password over USB first. Run `eth.status` to find its address.
 - On a **companion** without a saved admin password, you can set one with `password <value>` over USB. Use the companion client's local CLI on USB-protocol builds or USB serial at 115200 baud with a carriage return on builds with an unframed USB port. The saved `pass` preference is shared with the server roles. A Bluetooth companion can sign in immediately with its active pairing PIN.
@@ -29,4 +29,4 @@ All API requests use POST with `Content-Type: application/json`. Send the sessio
 | `/api/send` | `{"channel":0,"text":"Hello","since":12}` | Updated messages after queuing a channel transmission |
 | `/api/contacts` | `{"offset":0}` | Up to 16 contacts and the next offset, or `-1` at the end |
 
-CLI batches accept up to eight lines of up to 159 bytes each. The firmware validates the batch shape, then runs the commands in order with normal CLI semantics. CLI errors are returned in the corresponding reply. Malformed requests and unsupported actions return a JSON `error`. An expired session returns HTTP 401. Repeated failed logins return HTTP 429 during a 30-second cooldown.
+CLI batches accept up to eight lines of up to 159 bytes each. The firmware validates the batch shape, then runs the commands in order with normal CLI semantics. CLI errors are returned in the corresponding reply. Malformed requests and unsupported actions return a JSON `error`. A signed-out request to a protected API returns HTTP 401. That response and a successful logout include a `bluetoothPinLogin` boolean for the sign-in form. Repeated failed logins return HTTP 429 during a 30-second cooldown.

@@ -37,7 +37,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <body>
 <header><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h3v7H1zm5-8h3v15H6zm5-5h3v20h-3zm5 8h3v12h-3zm5 7h3v5h-3z"/></svg>MeshCore</div><button id="theme" type="button">Theme · Auto</button><button id="logout" hidden>Sign out</button></header>
 <main>
-<section id="gate"><h1>Node access</h1><form id="login"><label>Admin password or Bluetooth PIN<input id="credential" type="password" autocomplete="current-password" required maxlength="64"></label><button class="primary">Sign in</button></form></section>
+<section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="64"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
 <nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button></nav>
@@ -68,7 +68,8 @@ const modes = ['auto','light','dark'];
 theme(modes.includes(initial) ? initial : 'auto');
 el('theme').onclick = () => theme(modes[(modes.indexOf(document.documentElement.dataset.theme) + 1) % modes.length]);
 
-function signedOut() {
+function signedOut(options) {
+  el('pinHint').hidden = options.bluetoothPinLogin !== true;
   sessionEpoch++; generation++;
   clearTimeout(poll);
   state = null; cursor = offset = 0;
@@ -83,7 +84,7 @@ async function api(path, data = {}) {
   const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
   const result = await response.json();
   if (epoch !== sessionEpoch) throw Error('Session changed');
-  if (response.status === 401 && path !== '/login') signedOut();
+  if (response.status === 401 && path !== '/login') signedOut(result);
   if (!response.ok) throw Error(result.error || 'Request failed');
   return result;
 }
@@ -197,7 +198,7 @@ form('login',async () => {
   const data = await api('/login',{credential:el('credential').value});
   el('credential').value = ''; showState(data); await selectTab('overview');
 });
-el('logout').onclick = () => action(async () => { await api('/logout'); signedOut(); });
+el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
 el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));
 form('radio',async () => {
   const commands = [];

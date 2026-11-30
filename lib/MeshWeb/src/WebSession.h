@@ -3,15 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-inline bool webCredentialMatches(const char* entry, const char* password, uint32_t activePin) {
-  if (!entry || !*entry) return false;
-  if (password && *password && !strcmp(entry, password)) return true;
-  if (!activePin) return false;
-  char pin[12];
-  snprintf(pin, sizeof(pin), "%06lu", (unsigned long)activePin);
-  return !strcmp(entry, pin);
-}
-
 class WebSession {
   char token[33] = {};
   char credential[16] = {};

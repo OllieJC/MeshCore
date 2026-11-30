@@ -4,14 +4,13 @@
 #if MESH_WEB
 #include <MeshWeb.h>
 #include <helpers/CLIOutput.h>
-#include <WebSession.h>
 #include <helpers/ethernet/EthernetCLIInput.h>
 #ifdef WEB_COMPANION
   #include "CompanionConsole.h"
 #endif
 
 namespace nodeweb {
-bool authenticate(const char* key) {
+WebCredentials credentials() {
   const char* password = the_mesh.getNodePrefs()->password;
   uint32_t pin = 0;
 #if defined(WEB_COMPANION) && defined(BLE_PIN_CODE)
@@ -20,7 +19,7 @@ bool authenticate(const char* key) {
 #if defined(ETHERNET_USE_ESP32_EMAC) && defined(WEB_REPEATER)
   if (!EthernetCLIInput::passwordConfigured(password)) password = nullptr;
 #endif
-  return webCredentialMatches(key, password, pin);
+  return {password, pin};
 }
 
 void command(const char* line, char* reply) {

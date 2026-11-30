@@ -92,7 +92,17 @@ void json(const char* status, const char* error, const char* extra = "") {
   sending = (const uint8_t*)payload.c_str();
 }
 
-void dispatch(WebAuth auth, WebApi api) {
+void signInPrompt(const WebCredentials& credentials, bool loggedOut) {
+  JsonDocument out;
+  credentials.describeLogin(out);
+  if (!loggedOut) out["error"] = "Sign in to continue";
+  payload = "";
+  serializeJson(out, payload);
+  json(loggedOut ? "200 OK" : "401 Unauthorized", nullptr,
+       loggedOut ? "Set-Cookie: mesh_session=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0\r\n" : "");
+}
+
+void dispatch(GetWebCredentials getCredentials, WebApi api) {
   if (!request.post && !strcmp(request.path, "/")) {
     respond("200 OK", "text/html; charset=utf-8", sizeof(consolePage), "Content-Encoding: gzip\r\n");
     sending = consolePage;
@@ -104,9 +114,10 @@ void dispatch(WebAuth auth, WebApi api) {
     return;
   }
   const bool login = !strcmp(request.path, "/api/login");
-  if (!login && session.accepts(request.token) && !auth(session.loginKey())) session.clear();
+  const WebCredentials credentials = getCredentials();
+  if (!login && session.accepts(request.token) && !credentials.matches(session.loginKey())) session.clear();
   if (!login && !session.accepts(request.token)) {
-    json("401 Unauthorized", "Sign in to continue");
+    signInPrompt(credentials, false);
     return;
   }
   JsonDocument in, out;
@@ -120,15 +131,14 @@ void dispatch(WebAuth auth, WebApi api) {
       json("429 Too Many Requests", "Try again in 30 seconds");
       return;
     }
-    if (!key || !key.size() || key.size() != strlen(key.c_str()) || !auth(key.c_str())) {
+    if (!key || !key.size() || key.size() != strlen(key.c_str()) || !credentials.matches(key.c_str())) {
       session.deny(millis());
       json("401 Unauthorized", "Incorrect or unconfigured credential");
       return;
     }
   } else if (!strcmp(request.path, "/api/logout")) {
     session.clear();
-    payload = "{}";
-    json("200 OK", nullptr, "Set-Cookie: mesh_session=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0\r\n");
+    signInPrompt(credentials, true);
     return;
   }
   const char* error = api(login ? "/api/state" : request.path, in.as<JsonObjectConst>(), out);
@@ -154,7 +164,7 @@ void meshWebStartOTA() {
 }
 #endif
 
-void serveMeshWeb(WebAuth auth, WebApi api) {
+void serveMeshWeb(GetWebCredentials getCredentials, WebApi api) {
   const uint32_t now = millis();
   session.expire(now);
   if (otaActive && !active) return;
@@ -218,7 +228,7 @@ void serveMeshWeb(WebAuth auth, WebApi api) {
   int n = client.read(buf, available > (int)sizeof(buf) ? sizeof(buf) : available);
   for (int i = 0; i < n; ++i) {
     auto result = request.feed(buf[i]);
-    if (result == HttpRequest::Ready) { dispatch(auth, api); break; }
+    if (result == HttpRequest::Ready) { dispatch(getCredentials, api); break; }
     if (result == HttpRequest::Invalid) { json("400 Bad Request", "Invalid request"); break; }
   }
 }

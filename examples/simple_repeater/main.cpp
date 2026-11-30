@@ -152,7 +152,7 @@ void loop() {
   #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
   if (ethernet_running)
   #endif
-    serveMeshWeb(nodeweb::authenticate, nodeweb::api);
+    serveMeshWeb(nodeweb::credentials, nodeweb::api);
 #endif
   // Handle Serial CLI
   int len = strlen(command);
