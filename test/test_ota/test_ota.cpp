@@ -91,12 +91,14 @@ struct FakeSlotIo : OtaSlotIo {
 };
 
 struct SentFrame {
+  uint32_t delay_ms;
   std::vector<uint8_t> payload;
 };
 
-static bool captureSend(void* ctx, const uint8_t* payload, size_t len) {
+static bool captureSend(void* ctx, const uint8_t* payload, size_t len, uint32_t delay_ms) {
   auto* vec = static_cast<std::vector<SentFrame>*>(ctx);
   SentFrame f;
+  f.delay_ms = delay_ms;
   f.payload.assign(payload, payload + len);
   vec->push_back(std::move(f));
   return true;
@@ -1311,6 +1313,13 @@ TEST_F(OtaTest, ApplyWritesPendingMarkerAndReboots) {
   EXPECT_TRUE(fs.exists(OTA_PEND_FILE));
 }
 
+static bool beginLocal(OtaUpdate& ota, const std::vector<uint8_t>& image) {
+  uint8_t sha[32];
+  mockSha256(image, sha);
+  char reply[160];
+  return ota.beginLocalStage((uint32_t)image.size(), sha, "1.2.3", reply);
+}
+
 TEST_F(OtaTest, BootHealthPassClearsMarker) {
   // freshly-applied boot: apply, then boot a fresh engine over the same fs
   applyImage(testImage(16));
@@ -1325,8 +1334,13 @@ TEST_F(OtaTest, BootHealthPassClearsMarker) {
   ASSERT_EQ(fresh_sent.size(), 1u);
   EXPECT_EQ(fresh_sent[0].payload[2], OTA_OP_NOP);
   mesh::Packet health = makePacket(fresh_sent[0].payload);
+  char result[160];
+  otaCLI(fresh, "result", result);
+  EXPECT_STREQ(result, "Awaiting radio transmit check");
   fresh.onTxResult(&health, true);
   EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
+  otaCLI(fresh, "result", result);
+  EXPECT_STREQ(result, "Confirmed test-fw-2.0.0 (radio transmit check passed)");
 }
 
 TEST_F(OtaTest, BootHealthProbeFailureRollsBack) {
@@ -1343,6 +1357,21 @@ TEST_F(OtaTest, BootHealthProbeFailureRollsBack) {
   fresh.onTxResult(&health, false);   // TX timeout
   EXPECT_EQ(board2.reboots, 1);
   EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
+
+  // The previous app slot reads the verdict left by the rejected image.
+  OtaUpdate restored;
+  restored.setSlotIo(&slot);
+  restored.begin(&fs, &gate, &board, "older-version", &rng);
+  char result[160];
+  otaCLI(restored, "result", result);
+  EXPECT_STREQ(result, "Rolled back from test-fw-2.0.0 (radio transmit check failed)");
+  auto image = testImage(24);
+  ASSERT_TRUE(beginLocal(restored, image));
+  ASSERT_TRUE(restored.appendLocalStage(image.data(), image.size()));
+  ASSERT_TRUE(restored.finishLocalStage(nullptr));
+  ASSERT_TRUE(restored.selectForBoot(nullptr));
+  otaCLI(restored, "result", result);
+  EXPECT_STREQ(result, "No OTA boot result recorded");
 }
 
 TEST_F(OtaTest, BootHealthProbeTimeoutRollsBack) {
@@ -1354,9 +1383,15 @@ TEST_F(OtaTest, BootHealthProbeTimeoutRollsBack) {
   bootFresh(fresh, new_slot, board2);
   std::vector<SentFrame> fresh_sent;
   fresh.setSender(captureSend, &fresh_sent);
-  fresh.loop();                       // probe dispatched, never completed
+  g_mock_millis = UINT32_MAX - 100;
+  fresh.loop();                       // enqueue the probe on the first loop after setup
   ASSERT_EQ(fresh_sent.size(), 1u);
-  g_mock_millis += 20000;             // health deadline (15 s) expires with no TX result
+  ASSERT_EQ(fresh_sent[0].delay_ms, OTA_HEALTH_PROBE_DELAY_MS);
+  g_mock_millis += fresh_sent[0].delay_ms + 14999;
+  fresh.loop();
+  EXPECT_EQ(board2.reboots, 0);
+  EXPECT_EQ(fresh_sent.size(), 1u);
+  g_mock_millis++;
   fresh.loop();
   EXPECT_EQ(board2.reboots, 1);
 }
@@ -1414,13 +1449,38 @@ TEST_F(OtaTest, RadioInitFailureOnAFreshImageRollsBackImmediately) {
   FakeSlotIo new_slot;
   MockBoard board2;
   OtaUpdate fresh;
-  bootFresh(fresh, new_slot, board2);
-  fresh.earlyBootCheck(&fs, &board2);
+  fresh.setSlotIo(&new_slot);
+  fresh.earlyBootCheck(&fs, &board2, "early-boot-version");
   EXPECT_EQ(board2.reboots, 0);        // counted, not yet a failure
   EXPECT_TRUE(fresh.radioInitFailed());
   EXPECT_EQ(board2.reboots, 1);        // flipped back without a power cycle
   EXPECT_TRUE(new_slot.set_boot_called);
   EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
+  char result[160];
+  otaCLI(ota, "result", result);
+  EXPECT_STREQ(result, "Rolled back from early-boot-version (radio init failed)");
+}
+
+TEST_F(OtaTest, BootResultWriteFailureStillRestoresThePreviousSlot) {
+  applyImage(testImage(16));
+  OtaUpdate fresh;
+  fresh.setSlotIo(&slot);
+  fresh.earlyBootCheck(&fs, &board, "new-version");
+  fs.fail_write = true;
+  EXPECT_TRUE(fresh.radioInitFailed());
+  EXPECT_EQ(board.reboots, 2);   // apply and recovery
+  char result[160];
+  otaCLI(ota, "result", result);
+  EXPECT_STREQ(result, "No OTA boot result recorded");
+}
+
+TEST_F(OtaTest, FailedPartitionSelectionIsNotReportedAsARollback) {
+  slot.set_boot_ok = false;
+  char reply[160];
+  EXPECT_FALSE(ota.rollbackCommand(reply));
+  EXPECT_EQ(board.reboots, 0);
+  otaCLI(ota, "result", reply);
+  EXPECT_NE(std::string(reply).find("could not select the previous firmware"), std::string::npos);
 }
 
 TEST_F(OtaTest, RadioInitFailureWithoutAFreshImageDoesNotRollBack) {
@@ -1659,13 +1719,6 @@ TEST_F(OtaTest, LiteralZRefusesAnUnknownCodec) {
 }
 
 // LOCAL (ONLINE) STAGING: the same session, a second source
-
-static bool beginLocal(OtaUpdate& ota, const std::vector<uint8_t>& image) {
-  uint8_t sha[32];
-  mockSha256(image, sha);
-  char reply[160];
-  return ota.beginLocalStage((uint32_t)image.size(), sha, "1.2.3", reply);
-}
 
 TEST_F(OtaTest, LocalStageWritesAndVerifiesTheWholeImage) {
   auto image = testImage(64);

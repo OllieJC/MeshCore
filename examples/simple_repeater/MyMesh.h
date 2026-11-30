@@ -244,7 +244,7 @@ public:
 
   // Boot-time OTA verdict, called from setup() before the radio and mesh start.
   void otaEarlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board) {
-    ota.earlyBootCheck(fs, board);
+    ota.earlyBootCheck(fs, board, FIRMWARE_VERSION);
   }
 
   /// True when a boot-time rollback was already triggered.

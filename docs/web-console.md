@@ -19,7 +19,7 @@ The existing binary companion and Ethernet CLI ports keep serving their clients.
 
 ## Firmware
 
-Open **Firmware** to see the running version, build date, board and PlatformIO target. Choose the application `.bin` for that exact target and select **Install and reboot**. Use the application image produced by `build.sh`. Keep `-merged.bin` for a full USB flash. After the node returns, reload the tab to confirm the installed version.
+Open **Firmware** to see the running version, build date, board and PlatformIO target. Choose the application `.bin` for that exact target and select **Install and reboot**. Use the application image produced by `build.sh`. Keep `-merged.bin` for a full USB flash. Keep the tab open to see which firmware returns after reboot. On ESP32 repeaters, the page checks the running image against the uploaded file. **Last OTA result** gives the tested version and the reason for a rollback. Any admin can reopen Firmware later or run `ota result` in the terminal. Older firmware can report its running image but may have no saved boot result.
 
 ESP32 builds stream the application into the inactive OTA partition. Repeaters use the existing battery gate, SHA-256 verification and radio-health rollback. A transfer that stalls for 15 seconds is cancelled. An incomplete image, wrong target or checksum failure leaves the current firmware running. An ESP32 board without a second application partition shows build information only. Pico W uses PicoOTA and requires enough free LittleFS space for the raw image. Its stock 512 KiB filesystem is smaller than the current Wi-Fi companion application, so that configuration needs a USB UF2 update. nRF52 Ethernet builds offer build information and use their existing USB or Bluetooth DFU update path.
 

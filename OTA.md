@@ -127,6 +127,7 @@ CLI commands are available for diagnostics and recovery:
 
 ```text
 ota status      # session state and progress
+ota result      # last recorded boot check or rollback, including the reason
 ota abort       # discard a staged session
 ota rollback    # flip back manually
 ```

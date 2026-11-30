@@ -240,15 +240,6 @@ static bool hashRunningImage(OtaSlotIo* io, uint8_t out[32], uint32_t* hashed_le
   return true;
 }
 
-// Flip the boot partition to the inactive slot and reboot. Returns false when
-// the partition cannot be selected (the node keeps running the current
-// firmware); on-device reboot() does not return.
-static bool flipAndReboot(OtaSlotIo* io, mesh::MainBoard* board) {
-  if (io == nullptr || !io->setInactiveAsBoot()) return false;
-  if (board != nullptr) board->reboot();   // does not return on-device
-  return true;
-}
-
 // Console trace for boot verdicts. Host builds have no Serial; the native
 // suite asserts the same transitions directly, so this is a no-op there.
 static void otaLog(const char* line) {
@@ -292,7 +283,7 @@ void OtaUpdate::loop() {
   if (_health_checked) {
     // wrap-safe deadline test: passed once elapsed millis lands in the positive u32 half
     if (_health_pending && (uint32_t)(millis() - _health_deadline) < 0x80000000u) {
-      rollbackToPrevious("health timeout");
+      rollbackToPrevious("radio transmit check timed out");
     }
     return;
   }
@@ -301,9 +292,9 @@ void OtaUpdate::loop() {
 
   if (sendHealthProbe()) {
     _health_sent = true;
-    _health_deadline = millis() + kHealthTimeoutMs;
+    _health_deadline = millis() + OTA_HEALTH_PROBE_DELAY_MS + kHealthTimeoutMs;
   } else {
-    rollbackToPrevious("health probe not sent");
+    rollbackToPrevious("could not queue the radio test packet");
   }
 }
 
@@ -316,10 +307,11 @@ void OtaUpdate::onTxResult(const mesh::Packet* pkt, bool ok) {
   }
   if (le16(pkt->payload + 3) != _health_nonce) return;
   if (ok) {
+    saveBootResult("Confirmed", "radio transmit check passed");
     deletePend();
     _health_pending = false;
   } else {
-    rollbackToPrevious("health probe tx failed");
+    rollbackToPrevious("radio transmit check failed");
   }
 }
 
@@ -885,7 +877,7 @@ bool OtaUpdate::sendHealthProbe() {
   frameHeader(p, OTA_OP_NOP);
   putLe16(p + 3, _health_nonce);
   sealFrame(p, OTA_HEALTH_LEN - 2);
-  return _send != nullptr && _send(_send_ctx, p, sizeof(p));
+  return _send != nullptr && _send(_send_ctx, p, sizeof(p), OTA_HEALTH_PROBE_DELAY_MS);
 }
 
 // ------------------------------------------------------------------ /ota_pend
@@ -965,7 +957,8 @@ uint8_t OtaUpdate::bumpPendAttempts() {
 /// persists, every boot would retry the same image, forever. Counting the
 /// attempts here (no radio, no mesh) turns that boot loop into a rollback
 /// after OTA_HEALTH_MAX_ATTEMPTS boots.
-void OtaUpdate::earlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board) {
+void OtaUpdate::earlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board, const char* version) {
+  if (version) _version = version;
   if (fs == nullptr || board == nullptr) return;
   if (_fs == nullptr) _fs = fs;
   _board = board;
@@ -986,7 +979,7 @@ void OtaUpdate::earlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board) {
     otaLog(line);
   }
   if (attempts > OTA_HEALTH_MAX_ATTEMPTS) {
-    rollbackToPrevious("health attempts exhausted");
+    rollbackToPrevious("boot attempt limit reached");
   }
 }
 
@@ -1003,7 +996,30 @@ void OtaUpdate::deletePend() {
   if (_fs != nullptr && _fs->exists(OTA_PEND_FILE)) _fs->remove(OTA_PEND_FILE);
 }
 
-void OtaUpdate::rollbackToPrevious(const char* why) {
+// Shared by both app slots. A terminating NUL distinguishes a complete record
+// from a short write. Reporting is best effort and never gates recovery.
+static constexpr char resultFile[] = "/ota_result";
+void OtaUpdate::saveBootResult(const char* outcome, const char* reason) {
+  if (!_fs) return;
+  char line[112];
+  snprintf(line, sizeof(line), "%s %.31s (%s)", outcome, _version, reason);
+  File f = fsOpenWrite(_fs, resultFile);
+  if (f) {
+    f.write(reinterpret_cast<const uint8_t*>(line), strlen(line) + 1);
+    f.close();
+  }
+}
+
+bool OtaUpdate::lastBootResult(char* reply, size_t capacity) const {
+  if (!_fs || !_fs->exists(resultFile)) return false;
+  File f = fsOpenRead(_fs, resultFile);
+  if (!f) return false;
+  const size_t n = f.read(reinterpret_cast<uint8_t*>(reply), capacity);
+  f.close();
+  return n > 1 && n <= capacity && reply[n - 1] == 0 && strlen(reply) == n - 1;
+}
+
+bool OtaUpdate::rollbackToPrevious(const char* why) {
   MESH_DEBUG_PRINTLN("ota: %s; rolling back", why);
   {
     char line[80];
@@ -1012,7 +1028,14 @@ void OtaUpdate::rollbackToPrevious(const char* why) {
   }
   deletePend();                       // old image must not re-trigger a flip
   _health_pending = false;
-  if (!flipAndReboot(_io, _board)) otaLog("OTA rollback: partition flip failed");
+  if (!_io || !_io->setInactiveAsBoot()) {
+    saveBootResult("Rollback failed for", "could not select the previous firmware");
+    otaLog("OTA rollback: partition flip failed");
+    return false;
+  }
+  saveBootResult("Rolled back from", why);
+  if (_board) _board->reboot();
+  return true;
 }
 
 // --------------------------------------------------------------------- CLI
@@ -1206,6 +1229,7 @@ bool OtaUpdate::selectForBoot(char* reply) {
     cliSay(reply, "Err - could not set boot partition");
     return false;
   }
+  if (_fs->exists(resultFile)) _fs->remove(resultFile);
   return true;
 }
 
@@ -1225,8 +1249,7 @@ bool OtaUpdate::abortCommand(char* reply) {
 }
 
 bool OtaUpdate::rollbackCommand(char* reply) {
-  deletePend();                       // no health check pending on the other image
-  if (!flipAndReboot(_io, _board)) {
+  if (!rollbackToPrevious("requested by an admin")) {
     cliSay(reply, "Err - could not set boot partition");
     return false;
   }
@@ -1247,6 +1270,12 @@ void otaCLI(OtaUpdate& ota, const char* sub, char* reply) {
   if (strcmp(cmd, "status") == 0) {
     if (!cliNoExtra(p, reply, OTA_USAGE)) return;
     ota.formatStatus(reply, CLI_REPLY_MAX);
+    return;
+  }
+  if (strcmp(cmd, "result") == 0) {
+    if (!cliNoExtra(p, reply, OTA_USAGE)) return;
+    if (ota.bootCheckPending()) cliSay(reply, "Awaiting radio transmit check");
+    else if (!ota.lastBootResult(reply, CLI_REPLY_MAX)) cliSay(reply, "No OTA boot result recorded");
     return;
   }
   if (strcmp(cmd, "stage") == 0) {

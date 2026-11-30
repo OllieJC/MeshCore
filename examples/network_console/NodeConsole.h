@@ -91,6 +91,12 @@ const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
     out["built"] = FIRMWARE_BUILD_DATE;
     out["board"] = board.getManufacturerName();
     out["target"] = MESH_WEB_TARGET;
+#if defined(ESP32) && defined(WEB_REPEATER)
+    auto& ota = the_mesh.firmwareUpdater();
+    out["bootCheckPending"] = ota.bootCheckPending();
+    char result[112];
+    if (ota.lastBootResult(result, sizeof(result))) out["lastUpdate"] = result;
+#endif
     const WebFirmware* updater = firmware();
     out["capacity"] = updater ? updater->capacity() : 0;
 #ifdef NRF52_PLATFORM

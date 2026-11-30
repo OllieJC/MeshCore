@@ -12,6 +12,11 @@ All four targets use the external Wio-SX1262 for LoRa. Build with
 
 ## Repeater timing
 
+After an OTA update, the Olimex repeater schedules the radio test packet five
+seconds after setup. Other repeater builds default to 250 ms. Set
+`OTA_HEALTH_PROBE_DELAY_MS` in the target’s build flags to tune this delay.
+The mesh and management interfaces continue to run while the packet is queued.
+
 `SERVER_RESPONSE_DELAY` sets the minimum wait for login, status and telemetry
 replies to 150 ms. `MAX_FLOOD_TX_DELAY_MS` and `MAX_DIRECT_TX_DELAY_MS` cap the
 random forwarding windows at 200 ms and 100 ms. Each window starts at zero.

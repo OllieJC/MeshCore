@@ -231,9 +231,9 @@
 // One reply string for the whole CLI, shared by the verbs that exist in this
 // build. Non-observer builds must not advertise the online verbs.
 #ifdef OTA_HAS_ONLINE_FETCH
-#define OTA_USAGE "Usage: ota [status|net|fetch <ver|sha|start>|stage <size> <sha256> <ver>|apply|abort|rollback]"
+#define OTA_USAGE "Usage: ota [status|result|net|fetch <ver|sha|start>|stage <size> <sha256> <ver>|apply|abort|rollback]"
 #else
-#define OTA_USAGE "Usage: ota [status|stage <size> <sha256> <ver>|apply|abort|rollback]"
+#define OTA_USAGE "Usage: ota [status|result|stage <size> <sha256> <ver>|apply|abort|rollback]"
 #endif
 
 // OP_STATUS_REPORT.state values (same order as OtaUpdate::State).
@@ -306,6 +306,10 @@ static_assert(OTA_STATUS_BODY_FIXED == 98, "OP_STATUS_REPORT field order");
 // advertises as `max_literal`.
 #define OTA_MAX_LITERAL    (MAX_PACKET_PAYLOAD - 2 - OTA_FRAME_OVERHEAD - 2)
 #define OTA_OP_START_MIN   (4 + 32 + 4 + 4)   // size + sha256 + target + token
+// Earliest transmission of the boot probe, measured from the first OTA loop after setup.
+#ifndef OTA_HEALTH_PROBE_DELAY_MS
+#define OTA_HEALTH_PROBE_DELAY_MS 250U
+#endif
 #define OTA_HEALTH_LEN     7         // NOP(3) nonce(2) crc(2)
 #define OTA_HEALTH_MAX_ATTEMPTS 3    // boots of a new image before it is rejected
 #define OTA_PENDING_TTL_MS 120000    // a pending arm lives two minutes
@@ -328,7 +332,7 @@ static_assert(OTA_STATUS_BODY_FIXED == 98, "OP_STATUS_REPORT field order");
 
 // Zero-hop transport for the boot health probe (PAYLOAD_TYPE_RAW_CUSTOM,
 // OP_NOP). The transfer itself never uses it — ops travel inside REQ/RESPONSE.
-typedef bool (*OtaSendFn)(void* ctx, const uint8_t* payload, size_t len);
+typedef bool (*OtaSendFn)(void* ctx, const uint8_t* payload, size_t len, uint32_t delay_ms);
 
 class BatteryGate;
 
@@ -364,6 +368,8 @@ public:
 
   // CLI handler for everything after the "ota" verb (see otaCLI()).
   void formatStatus(char* reply, size_t reply_size);
+  bool bootCheckPending() const { return _health_pending; }
+  bool lastBootResult(char* reply, size_t capacity) const;
   bool stageCommand(const char* size_tok, const char* sha_tok, const char* ver_tok, char* reply);
   bool selectForBoot(char* reply);
   uint32_t sessionId() const { return _session_id; }
@@ -470,7 +476,7 @@ public:
   /// Boot-time verdict before the radio or mesh start: count this boot of a
   /// freshly-applied image and roll back once the attempts run out. Covers the
   /// images the probe cannot: ones that hang or crash before `loop()`.
-  void earlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board);
+  void earlyBootCheck(FILESYSTEM* fs, mesh::MainBoard* board, const char* version = nullptr);
 
   /// A freshly-applied image whose radio will not start is not healthy: roll
   /// back now instead of halting. Returns true when a rollback was triggered.
@@ -493,7 +499,8 @@ private:
   uint32_t ownTargetId() const;
   void sendReport(uint8_t* out);
   bool sendHealthProbe();
-  void rollbackToPrevious(const char* why);
+  bool rollbackToPrevious(const char* why);
+  void saveBootResult(const char* outcome, const char* reason);
   bool writePend();
   bool writePendRecord(uint8_t attempts, uint16_t nonce);
   bool readPend(uint16_t* nonce, uint8_t* attempts);

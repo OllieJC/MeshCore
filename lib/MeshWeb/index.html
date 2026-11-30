@@ -86,9 +86,9 @@ function signedOut(options) {
   el('buildInfo').replaceChildren(); el('uploadStatus').textContent = '';
   el('credential').focus();
 }
-async function api(path, data = {}) {
+async function api(path, data = {}, signal) {
   const epoch = sessionEpoch;
-  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal});
   const result = await response.json();
   if (epoch !== sessionEpoch) throw Error('Session changed');
   if (response.status === 401 && path !== '/login') signedOut(result);
@@ -185,6 +185,18 @@ function schedule() {
     if (generation === gen) schedule();
   },12000);
 }
+function showFirmware(info) {
+  const list = el('buildInfo'); list.replaceChildren();
+  for (const [key,value] of [['Version',info.version],['Built',info.built],['Board',info.board],['Target',info.target]]) metric(list,key,value);
+  if (info.bootCheckPending) metric(list,'OTA boot check','Waiting for the radio transmit check');
+  else if (info.lastUpdate) metric(list,'Last OTA result',info.lastUpdate);
+  if (info.capacity) metric(list,'Maximum upload',Math.floor(info.capacity / 1024).toLocaleString()+' KiB');
+  el('upload').hidden = el('firmwareApi').hidden = !info.capacity;
+  el('image').dataset.capacity = info.capacity;
+  el('image').dataset.target = info.target;
+  el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
+  el('uploadCommand').textContent = 'python3 scripts/web-ota.py '+location.origin+' '+info.target+'-VERSION.bin';
+}
 async function selectTab(id) {
   tab = id; const gen = ++generation; clearTimeout(poll);
   for (const b of tabs) {
@@ -200,14 +212,7 @@ async function selectTab(id) {
   if (id === 'firmware') {
     const info = await api('/firmware');
     if (generation !== gen) return;
-    const list = el('buildInfo'); list.replaceChildren();
-    for (const [key,value] of [['Version',info.version],['Built',info.built],['Board',info.board],['Target',info.target]]) metric(list,key,value);
-    if (info.capacity) metric(list,'Maximum upload',Math.floor(info.capacity / 1024).toLocaleString()+' KiB');
-    el('upload').hidden = el('firmwareApi').hidden = !info.capacity;
-    el('image').dataset.capacity = info.capacity;
-    el('image').dataset.target = info.target;
-    el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
-    el('uploadCommand').textContent = 'python3 scripts/web-ota.py '+location.origin+' '+info.target+'-VERSION.bin';
+    showFirmware(info);
   }
   if (id === 'terminal') el('cmd').focus();
 }
@@ -240,11 +245,45 @@ form('login',async () => {
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
 el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));
+async function checkInstalledImage(digest, epoch, repeater) {
+  const status = el('uploadStatus');
+  const start = Date.now();
+  while (Date.now() - start < 90000) {
+    await new Promise(resolve => setTimeout(resolve,4000));
+    if (sessionEpoch !== epoch) return;
+    try {
+      const info = await api('/firmware',{},AbortSignal.timeout(4000));
+      showFirmware(info);
+      if (info.bootCheckPending) {
+        status.textContent = info.version+' booted. Waiting for its radio transmit check…';
+        continue;
+      }
+      if (!repeater) {
+        status.textContent = 'The node is back online and reports version '+info.version+'.';
+        return;
+      }
+      // Older firmware can identify its image but cannot report a boot verdict.
+      // Give its 15-second probe deadline time to expire before reporting back.
+      if (info.bootCheckPending === undefined && Date.now()-start < 25000) continue;
+      const data = await api('',{commands:['ota status']},AbortSignal.timeout(4000));
+      const sha = /\bsha=([0-9a-f]{16})\b/i.exec(data.replies[0])?.[1].toLowerCase();
+      const running = 'Running '+info.version+'.';
+      if (!sha || /^0+$/.test(sha)) status.textContent = running+' The running image checksum is unavailable.';
+      else if (digest.startsWith(sha)) status.textContent = 'The uploaded image is running ('+info.version+').';
+      else status.textContent = 'The uploaded image is not running. '+running+' '+(info.lastUpdate || 'This firmware has no recorded rollback reason.');
+      return;
+    } catch {
+      if (sessionEpoch !== epoch) return;
+    }
+  }
+  status.textContent = 'Could not confirm the installed image. Reopen Firmware when the node is reachable.';
+}
 form('upload',async () => {
   const picker = el('image'), file = picker.files[0], status = el('uploadStatus');
   if (!file || !file.size || file.size > Number(picker.dataset.capacity)) throw Error('Choose an image that fits the update slot.');
   if (!file.name.toLowerCase().endsWith('.bin') || /-merged\.bin$/i.test(file.name)) throw Error('Choose the application .bin for '+picker.dataset.target+'.');
   if (!confirm('Install '+file.name+' on '+state.name+' and reboot?')) return;
+  const epoch = sessionEpoch, repeater = state.role === 'repeater';
   status.textContent = 'Calculating checksum…';
   const digest = sha256(await file.arrayBuffer());
   await new Promise((resolve,reject) => {
@@ -264,7 +303,10 @@ form('upload',async () => {
     };
     xhr.send(file);
   }).catch(error => { status.textContent = ''; throw error; });
-  el('upload').reset(); status.textContent = 'Update verified. The node is rebooting. Reload to check the installed version.';
+  if (epoch !== sessionEpoch) return;
+  el('upload').reset();
+  status.textContent = 'Upload verified. Waiting for the node to reboot…';
+  await checkInstalledImage(digest,epoch,repeater);
 });
 form('radio',async () => {
   const commands = [];

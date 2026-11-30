@@ -1238,14 +1238,14 @@ void MyMesh::mqttStatusStats(void* context, MQTTObserverFormat::StatusStats& sta
 // back inside the RESPONSE, both routed by stock mesh paths — see handleRequest().
 // This sender originates only the boot health probe: a zero-hop RAW_CUSTOM
 // OP_NOP whose transmission is the freshly-applied image's liveness check.
-static bool otaSend(void* ctx, const uint8_t* payload, size_t len) {
+static bool otaSend(void* ctx, const uint8_t* payload, size_t len, uint32_t delay_ms) {
   MyMesh* m = (MyMesh*)ctx;
   mesh::Packet* pkt = m->obtainNewPacket();
   if (!pkt) return false;
   pkt->header = (PAYLOAD_TYPE_RAW_CUSTOM << PH_TYPE_SHIFT);
   pkt->payload_len = (uint16_t)len;
   memcpy(pkt->payload, payload, len);
-  m->sendZeroHop(pkt, (uint32_t)0);
+  m->sendZeroHop(pkt, delay_ms);
   return true;
 }
 
