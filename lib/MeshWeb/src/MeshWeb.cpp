@@ -3,6 +3,7 @@
 #include "MeshWeb.h"
 #include "HttpRequest.h"
 #include "WebSession.h"
+#include "WebLogin.h"
 #include "ConsolePage.h"
 #include <Arduino.h>
 #if defined(NRF52_PLATFORM)
@@ -30,6 +31,7 @@
 namespace {
 HttpRequest request;
 WebSession session;
+WebLogin webLogin;
 uint32_t opened, nextProbe, lastAccept;
 bool listening, active, otaActive;
 char headers[400];
@@ -38,18 +40,26 @@ String payload;
 const uint8_t* sending;
 size_t remaining;
 
+bool randomBytes(uint8_t* bytes, size_t size) {
+#ifdef NRF52_PLATFORM
+  return nRFCrypto.Random.generate(bytes, size);
+#elif defined(RP2040_PLATFORM)
+  while (size) {
+    rng_128_t random;
+    get_rand_128(&random);
+    size_t n = size < sizeof(random) ? size : sizeof(random);
+    memcpy(bytes, &random, n);
+    bytes += n; size -= n;
+  }
+#else
+  esp_fill_random(bytes, size);
+#endif
+  return true;
+}
+
 const char* newSession(const char* key) {
   uint8_t bytes[16];
-#ifdef NRF52_PLATFORM
-  if (!nRFCrypto.Random.generate(bytes, sizeof(bytes))) return nullptr;
-#elif defined(RP2040_PLATFORM)
-  rng_128_t random;
-  get_rand_128(&random);
-  memcpy(bytes, &random, sizeof(bytes));
-#else
-  esp_fill_random(bytes, sizeof(bytes));
-#endif
-  return session.create(bytes, millis(), key);
+  return randomBytes(bytes, sizeof(bytes)) ? session.create(bytes, millis(), key) : nullptr;
 }
 
 bool networkReady() {
@@ -114,9 +124,10 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
     return;
   }
   const bool login = !strcmp(request.path, "/api/login");
+  const bool challenge = !strcmp(request.path, "/api/challenge");
   const WebCredentials credentials = getCredentials();
   if (!login && session.accepts(request.token) && !credentials.matches(session.loginKey())) session.clear();
-  if (!login && !session.accepts(request.token)) {
+  if (!login && !challenge && !session.accepts(request.token)) {
     signInPrompt(credentials, false);
     return;
   }
@@ -125,15 +136,24 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
     json("400 Bad Request", "Expected a JSON object");
     return;
   }
-  const JsonString key = in["credential"].as<JsonString>();
-  if (login) {
-    if (session.throttled(millis())) {
-      json("429 Too Many Requests", "Try again in 30 seconds");
+  char matched[16] = {};
+  if ((login || challenge) && session.throttled(millis())) {
+    json("429 Too Many Requests", "Try again in 30 seconds");
+    return;
+  }
+  if (challenge) {
+    if (!webLogin.issue(millis(), randomBytes, out)) {
+      json("503 Unavailable", "Login challenge unavailable");
       return;
     }
-    if (!key || !key.size() || key.size() != strlen(key.c_str()) || !credentials.matches(key.c_str())) {
+    serializeJson(out, payload);
+    json("200 OK", nullptr);
+    return;
+  }
+  if (login) {
+    if (!webLogin.verify(millis(), in.as<JsonObjectConst>(), credentials, matched)) {
       session.deny(millis());
-      json("401 Unauthorized", "Incorrect or unconfigured credential");
+      json("401 Unauthorized", "Incorrect credential or expired challenge");
       return;
     }
   } else if (!strcmp(request.path, "/api/logout")) {
@@ -149,7 +169,7 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
   serializeJson(out, payload);
   char cookie[112] = {};
   if (login) {
-    const char* token = newSession(key.c_str());
+    const char* token = newSession(matched);
     if (!token) { json("503 Unavailable", "Random source unavailable"); return; }
     snprintf(cookie, sizeof(cookie), "Set-Cookie: mesh_session=%s; Path=/api; HttpOnly; SameSite=Strict; Max-Age=3600\r\n", token);
   }
@@ -167,6 +187,7 @@ void meshWebStartOTA() {
 void serveMeshWeb(GetWebCredentials getCredentials, WebApi api) {
   const uint32_t now = millis();
   session.expire(now);
+  webLogin.expire(now);
   if (otaActive && !active) return;
   if (!listening) {
     if (int32_t(now - nextProbe) < 0) return;

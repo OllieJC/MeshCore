@@ -4,7 +4,13 @@ from pathlib import Path
 
 Import("env")
 source = Path(env.subst("$PROJECT_DIR")) / "lib/MeshWeb/index.html"
-data = gzip.compress(source.read_bytes(), compresslevel=9, mtime=0)
+asset = "vendor/tweetnacl-js/nacl.min.js"
+tag = f'<script src="{asset}"></script>'.encode()
+html = source.read_bytes()
+if html.count(tag) != 1:
+    raise ValueError("Expected one local TweetNaCl script tag")
+html = html.replace(tag, b"<script>" + (source.parent / asset).read_bytes() + b"</script>")
+data = gzip.compress(html, compresslevel=9, mtime=0)
 folder = Path(env.subst("$BUILD_DIR")) / "mesh-web"
 folder.mkdir(parents=True, exist_ok=True)
 header = folder / "ConsolePage.h"

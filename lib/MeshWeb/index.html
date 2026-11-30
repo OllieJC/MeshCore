@@ -52,6 +52,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
+<script src="vendor/tweetnacl-js/nacl.min.js"></script>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
@@ -194,9 +195,30 @@ async function selectTab(id) {
 }
 tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
 document.addEventListener('visibilitychange', schedule);
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+function unhex(text, bytes) {
+  if (typeof text !== 'string' || text.length !== bytes*2 || !/^[a-f0-9]+$/i.test(text)) throw Error('Invalid login challenge');
+  return Uint8Array.from(text.match(/../g), pair => parseInt(pair,16));
+}
+async function loginProof(credential) {
+  const challenge = await api('/challenge');
+  const nonce = unhex(challenge.nonce,24);
+  const serverPublicKey = unhex(challenge.serverPublicKey,32);
+  const client = nacl.box.keyPair();
+  const entry = new TextEncoder().encode(credential);
+  const salted = new Uint8Array(nonce.length + entry.length);
+  salted.set(nonce);
+  salted.set(entry,nonce.length);
+  const digest = nacl.hash(salted);
+  const proof = nacl.box(digest,nonce,serverPublicKey,client.secretKey);
+  client.secretKey.fill(0); entry.fill(0); salted.fill(0); digest.fill(0);
+  return {nonce:challenge.nonce, clientPublicKey:hex(client.publicKey), proof:hex(proof)};
+}
 form('login',async () => {
-  const data = await api('/login',{credential:el('credential').value});
-  el('credential').value = ''; showState(data); await selectTab('overview');
+  const credential = el('credential').value;
+  el('credential').value = '';
+  const data = await api('/login',await loginProof(credential));
+  showState(data); await selectTab('overview');
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
 el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));

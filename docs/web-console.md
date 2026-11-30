@@ -1,6 +1,6 @@
 # Network console
 
-Open `http://<node-ip>/` from the same LAN. The node serves the whole page on port 80, including its styles and scripts. The theme follows the browser until you select Light or Dark. Credentials and traffic travel in cleartext over HTTP.
+Open `http://<node-ip>/` from the same LAN. The node serves the whole page on port 80, including its styles and scripts. The theme follows the browser until you select Light or Dark. The sign-in proof protects the password or PIN against passive capture. HTTP still exposes the session cookie, commands and replies. Someone able to modify the page in transit can change the sign-in JavaScript. Use a trusted LAN. Set or change passwords over USB, since terminal commands and the separate port 23 CLI use cleartext.
 
 Enter the node's admin password or, on a Bluetooth companion, its current six-digit pairing PIN. The sign-in form offers the Bluetooth PIN only when the node accepts one. A display-generated PIN works. The browser receives an opaque, HTTP-only, same-site cookie for one hour. A new sign-in replaces the previous session. Signing out, changing the credential used to sign in, or restarting the node ends the session.
 
@@ -19,7 +19,8 @@ All API requests use POST with `Content-Type: application/json`. Send the sessio
 
 | Path | Request | Response |
 | --- | --- | --- |
-| `/api/login` | `{"credential":"…"}` | Session cookie and dashboard snapshot |
+| `/api/challenge` | `{}` | Fresh 24-byte nonce and the node's 32-byte public key, both hex |
+| `/api/login` | `{"nonce":"…","clientPublicKey":"…","proof":"…"}` | Session cookie and dashboard snapshot |
 | `/api/state` | `{}` | Build role, name, board, radio settings, readings and role-specific statistics |
 | `/api` | `{"commands":["set tx 10","get tx"],"state":true}` | Ordered CLI `replies` and optional updated dashboard in one response |
 | `/api/logout` | `{}` | Clears the session and cookie |
@@ -30,3 +31,9 @@ All API requests use POST with `Content-Type: application/json`. Send the sessio
 | `/api/contacts` | `{"offset":0}` | Up to 16 contacts and the next offset, or `-1` at the end |
 
 CLI batches accept up to eight lines of up to 159 bytes each. The firmware validates the batch shape, then runs the commands in order with normal CLI semantics. CLI errors are returned in the corresponding reply. Malformed requests and unsupported actions return a JSON `error`. A signed-out request to a protected API returns HTTP 401. That response and a successful logout include a `bluetoothPinLogin` boolean for the sign-in form. Repeated failed logins return HTTP 429 during a 30-second cooldown.
+
+### Sign-in exchange
+
+The node creates an X25519 key pair in RAM for each boot. On sign-in it issues a 30-second nonce using the platform random source and retains the last four challenges for overlapping browsers. The browser generates a new X25519 key pair and UTF-8 encodes the entered credential. It computes `SHA-512(nonce_bytes || credential_bytes)`, then encrypts that 64-byte digest with NaCl `box` (X25519-XSalsa20-Poly1305) using the same nonce, the node's public key and the browser's secret key. The login POST contains only the nonce, the browser's public key and the 80-byte authenticated ciphertext, all hex. The browser bundles TweetNaCl locally for use on HTTP LAN addresses.
+
+The node consumes the challenge before opening the box, recomputes the digest with its configured admin password or active six-digit PIN and compares it in constant time. A retry requires a new challenge. Reopen the page after upgrading an older node so the browser uses this sign-in flow.
