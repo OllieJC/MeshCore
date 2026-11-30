@@ -25,9 +25,12 @@ private:
   };
 
   bool _enabled = false;
+  InterfaceType last_input = InterfaceType::NONE;
   RegisteredInterface _interfaces[MAX_INTERFACES] = {};
 
 public:
+  InterfaceType lastInput() const { return last_input; }
+
   bool addInterface(InterfaceType type, BaseSerialInterface* iface) {
     // make sure an interface was provided
     if(iface == nullptr){
@@ -188,7 +191,8 @@ public:
       if(iface.instance && iface.instance->isEnabled()){
         size_t frameSize = iface.instance->checkRecvFrame(dest);
         if(frameSize > 0){
-          return frameSize; 
+          last_input = iface.type;
+          return frameSize;
         }
       }
     }

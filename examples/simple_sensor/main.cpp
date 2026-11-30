@@ -1,4 +1,7 @@
 #include "SensorMesh.h"
+#ifdef WEB_WIFI_STATION
+#include <WiFi.h>
+#endif
 
 #ifdef DISPLAY_CLASS
   #include "UITask.h"
@@ -45,6 +48,9 @@ StdRNG fast_rng;
 SimpleMeshTables tables;
 
 MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
+
+#define WEB_SENSOR
+#include "../network_console/NodeConsole.h"
 
 void halt() {
   while (1) ;
@@ -109,6 +115,14 @@ void setup() {
   sensors.begin();
 
   the_mesh.begin(fs);
+#ifdef WEB_WIFI_STATION
+  WiFi.mode(WIFI_STA);
+  #ifdef WIFI_SSID
+  WiFi.begin(WIFI_SSID, WIFI_PWD);
+  #else
+  WiFi.begin();
+  #endif
+#endif
 
 #ifdef DISPLAY_CLASS
   ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION);
@@ -121,6 +135,9 @@ void setup() {
 }
 
 void loop() {
+#if MESH_WEB
+  serveMeshWeb(nodeweb::authenticate, nodeweb::api);
+#endif
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,
   // strlen() above can return >= sizeof(command) and the loop below would then

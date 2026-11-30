@@ -23,6 +23,9 @@ SimpleMeshTables tables;
 
 MyMesh the_mesh(board, radio_driver, *new ArduinoMillis(), fast_rng, rtc_clock, tables);
 
+#define WEB_REPEATER
+#include "../network_console/NodeConsole.h"
+
 void halt() {
   while (1) ;
 }
@@ -145,6 +148,12 @@ void setup() {
 }
 
 void loop() {
+#if MESH_WEB
+  #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
+  if (ethernet_running)
+  #endif
+    serveMeshWeb(nodeweb::authenticate, nodeweb::api);
+#endif
   // Handle Serial CLI
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,

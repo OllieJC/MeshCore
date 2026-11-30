@@ -1,6 +1,7 @@
 #ifdef WITH_MQTT_OBSERVER
 
 #include "MQTTObserver.h"
+#include <helpers/WebConsoleConfig.h>
 #include "MQTTObserverFormat.h"
 #include "MQTTObserverRecord.h"
 #include "../simple_repeater/CliUtil.h"
@@ -100,7 +101,7 @@ MQTTObserver::MQTTObserver()
       _runtime_config{}, _work_config{}, _io_config{}, _save_record{}, _load_record{},
       _config_mux(portMUX_INITIALIZER_UNLOCKED), _queue_mux(portMUX_INITIALIZER_UNLOCKED),
       _queue(), _raw_stager(), _brokers{}, _wifi_started(false),
-      _recover_requested(false), _station_request(false), _web_ota_hold(false),
+      _recover_requested(false), _station_request(false), _web_station_hold(false),
       _queue_disconnected_since(0), _last_ntp_request(0),
       _device_id{}, _json{},
       _state(STATE_OFF), _save_state(), _received(0), _published(0),
@@ -628,7 +629,7 @@ void MQTTObserver::worker() {
     // down. Both cases share the join and NTP path below, so the clock is set
     // whenever the station is up, broker or not.
     const bool requested = _station_request.load(std::memory_order_relaxed) ||
-                           _web_ota_hold.load(std::memory_order_relaxed);
+                           _web_station_hold.load(std::memory_order_relaxed);
     bool station_wanted = MQTTObserverOtaStationPolicy::stationWanted(
         have_ready_broker, requested, _work_config.wifi_ssid[0]);
     if (!station_wanted) {
@@ -1085,6 +1086,16 @@ void MQTTObserver::cliFacts(MQTTObserverCliFacts& facts) {
 
 bool MQTTObserver::handleCommand(char* command, char* reply) {
   if (!command || !reply) return false;
+#if MESH_WEB
+  if (strcmp(command, "web start") == 0) {
+    portENTER_CRITICAL(&_config_mux);
+    bool configured = _config.wifi_ssid[0] != 0;
+    portEXIT_CRITICAL(&_config_mux);
+    if (configured) _web_station_hold.store(true, std::memory_order_relaxed);
+    strcpy(reply, configured ? "OK - check get wifi.status for address" : "Err - set wifi.ssid first");
+    return true;
+  }
+#endif
   if (strcmp(command, "mqtt recover") == 0) {
     // Diagnostic/manual recovery: rejoin the Wi-Fi station so both slots get
     // fresh TCP/TLS state without rebooting the repeater.
@@ -1106,7 +1117,7 @@ bool MQTTObserver::handleCommand(char* command, char* reply) {
         _station_request.store(true, std::memory_order_relaxed);
       } else {
         // The uploader keeps its link until reboot, independent of online OTA.
-        _web_ota_hold.store(true, std::memory_order_relaxed);
+        _web_station_hold.store(true, std::memory_order_relaxed);
         uint32_t started = millis();
         while (WiFi.status() != WL_CONNECTED &&
                millis() - started < MQTTObserverOtaStationPolicy::kAssociateTimeoutMs) {

@@ -1,0 +1,116 @@
+#pragma once
+#include <helpers/WebConsoleConfig.h>
+
+#if MESH_WEB
+#include <MeshWeb.h>
+#include <helpers/CLIOutput.h>
+#include <WebSession.h>
+#include <helpers/ethernet/EthernetCLIInput.h>
+#ifdef WEB_COMPANION
+  #include "CompanionConsole.h"
+#endif
+
+namespace nodeweb {
+bool authenticate(const char* key) {
+  const char* password = the_mesh.getNodePrefs()->password;
+  uint32_t pin = 0;
+#if defined(WEB_COMPANION) && defined(BLE_PIN_CODE)
+  pin = the_mesh.getBLEPin();
+#endif
+#if defined(ETHERNET_USE_ESP32_EMAC) && defined(WEB_REPEATER)
+  if (!EthernetCLIInput::passwordConfigured(password)) password = nullptr;
+#endif
+  return webCredentialMatches(key, password, pin);
+}
+
+void command(const char* line, char* reply) {
+  // The local CLI mutates some commands and may look ahead a few bytes.
+  char input[164] = {};
+  strcpy(input, line);
+  reply[0] = 0;
+#ifdef WEB_COMPANION
+  if (!the_mesh.handleCommand(input, 0, reply)) strcat(reply, "Unknown command");
+#elif defined(WEB_SENSOR)
+  the_mesh.handleCommand(nullptr, 0, input, reply);
+#else
+  #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
+    if (ethernet_handle_command(input, reply)) return;
+  #endif
+  the_mesh.handleCommand(0, input, reply);
+#endif
+}
+
+void snapshot(JsonDocument& out) {
+  const auto prefs = the_mesh.getNodePrefs();
+  out["name"] = prefs->node_name;
+  out["board"] = board.getManufacturerName();
+  out["tx"] = prefs->tx_power_dbm;
+#if defined(WEB_REPEATER)
+  out["role"] = "repeater";
+  out["repeat"] = !prefs->disable_fwd;
+  char reply[256];
+  auto stats = [&](const char* group) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, reply)) out["stats"][group].set(doc);
+  };
+  the_mesh.formatStatsReply(reply);
+  stats("core");
+  the_mesh.formatRadioStatsReply(reply);
+  stats("radio");
+  the_mesh.formatPacketStatsReply(reply);
+  stats("packets");
+  the_mesh.formatFilterStats(reply);
+  out["filter"] = reply;
+#elif defined(WEB_SENSOR)
+  out["role"] = "sensor";
+#elif defined(WEB_COMPANION)
+  out["role"] = "companion";
+  out["maxTx"] = MAX_LORA_TX_POWER;
+#else
+  out["role"] = "room server";
+#endif
+
+  CayenneLPP telemetry(MAX_PACKET_PAYLOAD - 4);
+  telemetry.addVoltage(TELEM_CHANNEL_SELF, board.getBattMilliVolts() / 1000.0f);
+  sensors.querySensors(0xff, telemetry);
+  float temperature = board.getMCUTemperature();
+  if (!isnan(temperature)) telemetry.addTemperature(TELEM_CHANNEL_SELF, temperature);
+  JsonArray values = out["sensors"].to<JsonArray>();
+  telemetry.decode(telemetry.getBuffer(), telemetry.getSize(), values);
+}
+
+const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
+  if (!strcmp(path, "/api/state")) {
+    snapshot(out);
+    return nullptr;
+  }
+  if (!strcmp(path, "/api")) {
+    JsonArrayConst lines = in["commands"].as<JsonArrayConst>();
+    if (!lines.size() || lines.size() > 8) return "Expected 1 to 8 commands";
+    for (JsonVariantConst line : lines) {
+      JsonString str = line.as<JsonString>();
+      if (!str || str.size() > 159 || strlen(str.c_str()) != str.size() ||
+          strpbrk(str.c_str(), "\r\n")) return "Invalid command";
+    }
+    JsonArray replies = out["replies"].to<JsonArray>();
+    for (const char* line : lines) {
+      char reply[256];
+      WebCLIOutput output;
+      command(line, reply);
+      if (output.clipped) output.text += "\n[output truncated]\n";
+      if (output.text.length()) {
+        output.text += reply;
+        replies.add(output.text);
+      } else replies.add(reply);
+    }
+    if (in["state"] == true) snapshot(out);
+    return nullptr;
+  }
+#ifdef WEB_COMPANION
+  return companionApi(path, in, out);
+#else
+  return "Unknown endpoint";
+#endif
+}
+}
+#endif

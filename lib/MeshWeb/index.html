@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="color-scheme" content="light dark">
+<title>MeshCore · Node console</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#000;--quiet:#5c5c5c;--line:#c8c8c8;--wash:#f5f5f5}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,Arial,sans-serif}
+header,main{width:min(100% - 40px,980px);margin:auto}header{display:flex;align-items:center;gap:12px;height:74px;border-bottom:1px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;letter-spacing:-1px;margin-right:auto}
+svg{width:25px;height:25px;fill:currentColor}button,input,select{font:inherit;border:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--ink);padding:8px 12px;min-height:40px}
+button{cursor:pointer;font-weight:550}button:hover{border-color:var(--ink)}button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{padding:40px 0 65px}h1,h2,p{margin:0}h1{font-size:clamp(32px,6vw,58px);line-height:1.1;letter-spacing:-.055em;overflow-wrap:anywhere}
+h2{font-size:19px;letter-spacing:-.04em;margin-bottom:16px}small,.muted,time{color:var(--quiet)}.eyebrow,dt,time,.mono,pre,code{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+.eyebrow{display:block;text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px}.board{margin-top:8px;color:var(--quiet)}
+#gate{max-width:420px;margin:7vh auto}#gate form{margin-top:32px}label{display:grid;gap:6px;font-weight:550}input,select{min-width:0;width:100%}
+nav,.row,.heading{display:flex;align-items:center;gap:10px}.heading{justify-content:space-between;gap:16px}.row{flex-wrap:wrap}.row label{flex:1;min-width:130px}
+nav{margin:28px 0 20px;border-bottom:1px solid var(--line);gap:5px;overflow-x:auto}
+nav button{border:0;border-bottom:3px solid transparent;white-space:nowrap;color:var(--quiet);padding:10px 12px}
+nav button[aria-current=page]{border-bottom-color:var(--ink);color:var(--ink)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{border:1px solid var(--line);padding:20px;min-width:0}article+article:not(.grid article){margin-top:15px}
+dl{margin:0}dl>div,.record{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+dt{color:var(--quiet)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.wide{grid-column:1/-1}#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 24px}#filter{overflow-wrap:anywhere}.end{align-items:end}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px;overflow:auto;background:var(--wash);padding:14px}
+#term input{font-family:monospace}.stack{display:grid;gap:12px}.record{display:grid;grid-template-columns:1fr auto}.record p{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere}.record small{overflow-wrap:anywhere}
+#notice{min-height:1.5em;margin:12px 0}#gate button{margin-top:15px}input[type=number]{max-width:110px}details{margin-top:16px}summary{cursor:pointer;font-weight:600}details form{margin-top:12px}
+[hidden]{display:none!important}
+@media(max-width:640px){header,main{width:calc(100% - 28px)}header{height:62px;gap:6px}.grid{grid-template-columns:1fr}main{padding-top:28px}article{padding:16px}nav{margin-top:20px}nav button{padding:10px 9px}.brand{font-size:18px}header button{font-size:13px;padding:6px 8px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h3v7H1zm5-8h3v15H6zm5-5h3v20h-3zm5 8h3v12h-3zm5 7h3v5h-3z"/></svg>MeshCore</div><button id="theme" type="button">Theme · Auto</button><button id="logout" hidden>Sign out</button></header>
+<main>
+<section id="gate"><h1>Node access</h1><form id="login"><label>Admin password or Bluetooth PIN<input id="credential" type="password" autocomplete="current-password" required maxlength="64"></label><button class="primary">Sign in</button></form></section>
+<div id="app" hidden>
+<span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
+<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button></nav>
+<section id="overview">
+<div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form></article>
+<article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
+<p style="margin-top:16px"><button id="refresh">Refresh readings</button></p></section>
+<section id="chat" hidden><div class="grid"><article><h2>Channels</h2><div id="channels"></div><details><summary>Join a channel</summary><form id="join" class="stack"><label>Channel name<input id="channelName" placeholder="#local" required maxlength="31"></label><label>Channel key (32 hex digits)<input id="channelKey" type="password" autocomplete="off" placeholder="Optional for #channels" pattern="[a-fA-F0-9]{32}" maxlength="32"></label><button>Join channel</button></form></details></article>
+<article><h2>Send to channel</h2><form id="compose" class="stack"><label>Channel<select id="target" required></select></label><label>Message<input id="message" required maxlength="158"></label><button class="primary">Send</button></form></article>
+<article class="wide"><h2>Recent messages</h2><div id="messages" aria-live="polite"></div></article></div></section>
+<section id="contacts" hidden><article><h2>Users and devices</h2><div id="people"></div><button id="more" hidden>Load more</button></article></section>
+<section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
+</div><p id="notice" role="status" aria-live="polite"></p>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const tabs = [...document.querySelectorAll('[data-tab]')];
+let tab = 'overview', state, cursor = 0, offset = 0, poll = 0, generation = 0, sessionEpoch = 0;
+function theme(mode) {
+  document.documentElement.dataset.theme = mode;
+  el('theme').textContent = 'Theme · ' + mode[0].toUpperCase() + mode.slice(1);
+  try { localStorage.setItem('theme', mode); } catch {}
+}
+let initial = 'auto';
+try { initial = localStorage.getItem('theme') || 'auto'; } catch {}
+const modes = ['auto','light','dark'];
+theme(modes.includes(initial) ? initial : 'auto');
+el('theme').onclick = () => theme(modes[(modes.indexOf(document.documentElement.dataset.theme) + 1) % modes.length]);
+
+function signedOut() {
+  sessionEpoch++; generation++;
+  clearTimeout(poll);
+  state = null; cursor = offset = 0;
+  el('app').hidden = el('logout').hidden = true;
+  el('gate').hidden = false;
+  for (const id of ['history','messages','people','channels','target','sensors','stats','name','board','filter']) el(id).replaceChildren();
+  for (const id of ['login','join','compose','term','radio']) el(id).reset();
+  el('credential').focus();
+}
+async function api(path, data = {}) {
+  const epoch = sessionEpoch;
+  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  const result = await response.json();
+  if (epoch !== sessionEpoch) throw Error('Session changed');
+  if (response.status === 401 && path !== '/login') signedOut();
+  if (!response.ok) throw Error(result.error || 'Request failed');
+  return result;
+}
+async function action(fn, button) {
+  if (button) button.disabled = true;
+  el('notice').textContent = '';
+  try { await fn(); } catch (error) { el('notice').textContent = error.message; }
+  finally { if (button) button.disabled = false; }
+}
+function form(id, fn) {
+  el(id).onsubmit = e => { e.preventDefault(); action(fn, e.submitter); };
+}
+function element(tag, content) {
+  const node = document.createElement(tag); node.textContent = content; return node;
+}
+function metric(list, key, value) {
+  const row = document.createElement('div');
+  row.append(element('dt',key),element('dd',value)); list.append(row);
+}
+function showState(data) {
+  state = data;
+  el('app').hidden = el('logout').hidden = false;
+  el('gate').hidden = true;
+  el('name').textContent = data.name;
+  el('role').textContent = data.role;
+  el('board').textContent = data.board;
+  el('tx').value = data.tx;
+  if (data.maxTx !== undefined) { el('tx').min = -9; el('tx').max = data.maxTx; }
+  el('repeatBox').hidden = data.repeat === undefined;
+  el('repeat').value = data.repeat ? 'on' : 'off';
+  el('filterBox').hidden = !data.filter;
+  const filter = /^lim:(\d+) abort:(\d+) air:(\d+)s:(\d+)%; hits:(.*)$/.exec(data.filter || '');
+  el('filter').textContent = filter
+    ? 'Limiter drops '+filter[1]+' · Budget aborts '+filter[2]+' · Airtime saved '+filter[3]+' s ('+filter[4]+'%)'+(filter[5].trim() ? ' · Rule hits '+filter[5].trim() : '')
+    : data.filter || '';
+  el('statsBox').hidden = !data.stats;
+  el('stats').replaceChildren(); el('sensors').replaceChildren();
+  const statLabels = {battery_mv:'Battery (mV)',uptime_secs:'Uptime (s)',errors:'Error flags',queue_len:'Queued packets',noise_floor:'Noise floor (dBm)',last_rssi:'Last RSSI (dBm)',last_snr:'Last SNR (dB)',tx_air_secs:'TX airtime (s)',rx_air_secs:'RX airtime (s)',recv:'Packets received',sent:'Packets sent',flood_tx:'Flood TX',direct_tx:'Direct TX',flood_rx:'Flood RX',direct_rx:'Direct RX',recv_errors:'Receive errors'};
+  for (const group of Object.values(data.stats || {}))
+    for (const [key,value] of Object.entries(group)) metric(el('stats'),statLabels[key] || key.replaceAll('_',' '),value);
+  const units = {voltage:' V',temperature:' °C',humidity:' %',barometer:' hPa',current:' A',altitude:' m',distance:' m'};
+  for (const sensor of data.sensors || []) {
+    const value = typeof sensor.value === 'object' ? Object.entries(sensor.value).map(([k,v]) => k+' '+v).join(', ') : sensor.value;
+    metric(el('sensors'),sensor.name.replaceAll('_',' ')+' · '+sensor.channel,value+(units[sensor.name] || ''));
+  }
+  for (const b of tabs.filter(b => ['chat','contacts'].includes(b.dataset.tab))) b.hidden = data.role !== 'companion';
+}
+function channels(data) {
+  const select = el('target'), previous = select.value;
+  el('channels').replaceChildren(); select.replaceChildren();
+  for (const ch of data.channels) {
+    el('channels').append(element('div',ch.name));
+    select.add(new Option(ch.name,ch.id));
+  }
+  if ([...select.options].some(o => o.value === previous)) select.value = previous;
+  if (!data.channels.length) el('channels').textContent = 'No channels joined.';
+}
+function messages(data) {
+  // Network responses can complete in a different order from their requests.
+  const first = data.cursor - data.messages.length;
+  if (data.cursor < cursor) return;
+  for (const [i,msg] of data.messages.entries()) {
+    if (first + i < cursor) continue;
+    const row = document.createElement('div'); row.className = 'record';
+    row.append(element('strong',(msg.sent ? 'You → ' : '')+msg.source),element('time',new Date(msg.time*1000).toLocaleTimeString()),element('p',msg.text));
+    el('messages').append(row);
+  }
+  cursor = data.cursor;
+  while (el('messages').children.length > 50) el('messages').firstElementChild.remove();
+  if (!el('messages').children.length) el('messages').textContent = 'No messages received.';
+  else if (el('messages').firstChild.nodeType === Node.TEXT_NODE) el('messages').firstChild.remove();
+}
+async function readContacts() {
+  const page = await api('/contacts',{offset});
+  if (!state || tab !== 'contacts') return;
+  if (!offset) el('people').replaceChildren();
+  for (const p of page.contacts) {
+    const row = document.createElement('div'); row.className = 'record';
+    row.append(element('strong',p.name),element('small',['Device','User','Repeater','Room server','Sensor'][p.type] || 'Device'),element('small',p.id));
+    el('people').append(row);
+  }
+  if (!el('people').children.length) el('people').textContent = 'No contacts saved.';
+  offset = page.next; el('more').hidden = offset < 0;
+}
+function schedule() {
+  clearTimeout(poll);
+  if (tab !== 'chat' || document.hidden || !state) return;
+  const gen = generation;
+  poll = setTimeout(async () => {
+    await action(async () => { const data = await api('/messages',{since:cursor}); if (generation === gen) messages(data); });
+    if (generation === gen) schedule();
+  },12000);
+}
+async function selectTab(id) {
+  tab = id; const gen = ++generation; clearTimeout(poll);
+  for (const b of tabs) {
+    const active = b.dataset.tab === id;
+    el(b.dataset.tab).hidden = !active;
+    if (active) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  }
+  if (id === 'chat') {
+    const data = await api('/chat',{since:cursor});
+    if (generation === gen) { channels(data); messages(data); schedule(); }
+  }
+  if (id === 'contacts') { offset = 0; await readContacts(); }
+  if (id === 'terminal') el('cmd').focus();
+}
+tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
+document.addEventListener('visibilitychange', schedule);
+form('login',async () => {
+  const data = await api('/login',{credential:el('credential').value});
+  el('credential').value = ''; showState(data); await selectTab('overview');
+});
+el('logout').onclick = () => action(async () => { await api('/logout'); signedOut(); });
+el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));
+form('radio',async () => {
+  const commands = [];
+  if (Number(el('tx').value) !== state.tx) commands.push('set tx '+el('tx').value);
+  if (state.repeat !== undefined && (el('repeat').value === 'on') !== state.repeat) commands.push('set repeat '+el('repeat').value);
+  if (!commands.length) return;
+  const data = await api('',{commands,state:true}); showState(data);
+  el('notice').textContent = data.replies.join(' · ');
+});
+form('term',async () => {
+  const cmd = el('cmd').value;
+  const data = await api('',{commands:[cmd]});
+  const log = el('history');
+  log.textContent = (log.textContent+'$ '+cmd+'\n'+(data.replies[0] || '(no reply)')+'\n').slice(-12000);
+  log.scrollTop = log.scrollHeight; el('cmd').value = ''; el('cmd').focus();
+});
+form('join',async () => { channels(await api('/join',{name:el('channelName').value,key:el('channelKey').value})); el('join').reset(); });
+form('compose',async () => { messages(await api('/send',{channel:Number(el('target').value),text:el('message').value,since:cursor})); el('message').value = ''; });
+el('more').onclick = () => action(readContacts,el('more'));
+api('/state').then(data => { showState(data); selectTab('overview'); }).catch(error => { if (error.message !== 'Sign in to continue') el('notice').textContent = error.message; });
+</script>
+</body>
+</html>

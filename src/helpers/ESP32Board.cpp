@@ -8,6 +8,10 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <AsyncElegantOTA.h>
+#include <helpers/WebConsoleConfig.h>
+#if MESH_WEB
+#include <MeshWeb.h>
+#endif
 
 #include <SPIFFS.h>
 
@@ -29,6 +33,9 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[]) {
   static char home_buf[90];
   sprintf(home_buf, "<H2>Hi! I am a MeshCore Repeater. ID: %s</H2>", id);
 
+#if MESH_WEB
+  meshWebStartOTA();
+#endif
   AsyncWebServer* server = new AsyncWebServer(80);
 
   server->on("/", HTTP_GET, [](AsyncWebServerRequest *request) {

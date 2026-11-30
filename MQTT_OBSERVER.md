@@ -150,6 +150,8 @@ credentials, or when the station does not associate, the command falls back to
 the usual hotspot. Note that `start ota` waits for that association, so the
 loop is busy for a few seconds while it runs.
 
+On console-enabled builds, `web start` brings up the saved Wi-Fi station until reboot for browser configuration, including when both brokers are off. Open the address from `get wifi.status` over HTTP on port 80. [Network console guide](./docs/web-console.md).
+
 The observer gets UTC from NTP before it connects anywhere. The default server
 is `pool.ntp.org` with `time.google.com` and `time.cloudflare.com` as fallbacks;
 an invalid clock means no TLS and no JWT, so it retries time every 30 s until

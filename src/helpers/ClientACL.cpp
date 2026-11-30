@@ -1,4 +1,5 @@
 #include "ClientACL.h"
+#include <Utils.h>
 
 static File openWrite(FILESYSTEM* _fs, const char* filename) {
   #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -140,4 +141,16 @@ bool ClientACL::applyPermissions(const mesh::LocalIdentity& self_id, const uint8
     self_id.calcSharedSecret(c->shared_secret, pubkey);
   }
   return true;
+}
+
+void ClientACL::printTo(Stream& output) const {
+  output.println("ACL:");
+  for (int i = 0; i < num_clients; ++i) {
+    if (!clients[i].permissions) continue;
+    char prefix[4];
+    snprintf(prefix, sizeof(prefix), "%02X ", clients[i].permissions);
+    output.print(prefix);
+    mesh::Utils::printHex(output, clients[i].id.pub_key, PUB_KEY_SIZE);
+    output.print('\n');
+  }
 }

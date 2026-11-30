@@ -5,6 +5,25 @@
 #include <WiFi.h>
 #endif
 #include <Mesh.h>
+#if MESH_WEB
+#include "../network_console/WebMessages.h"
+#include <helpers/MultiSerialInterface.h>
+extern MultiSerialInterface interface_manager;
+
+// Same persisted admin credential as the server roles. Provision only from USB.
+static bool setLocalPassword(MyMesh& mesh, const char* cmd, char* reply) {
+  if (strncmp(cmd, "password ", 9)) return false;
+  auto prefs = mesh.getNodePrefs();
+  if (!cmd[9] || strlen(cmd + 9) >= sizeof(prefs->password)) {
+    strcpy(reply, "Error: enter 1 to 15 bytes");
+  } else {
+    strcpy(prefs->password, cmd + 9);
+    mesh.savePrefs();
+    strcpy(reply, "OK");
+  }
+  return true;
+}
+#endif
 
 #define CMD_APP_START                 1
 #define CMD_SEND_TXT_MSG              2
@@ -448,6 +467,10 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
   } else {
     out_frame[i++] = RESP_CODE_CONTACT_MSG_RECV;
   }
+#if MESH_WEB
+  if (txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)
+    nodeweb::messages.add(sender_timestamp, from.name, text);
+#endif
   memcpy(&out_frame[i], from.id.pub_key, 6);
   i += 6; // just 6-byte prefix
   uint8_t path_len = out_frame[i++] = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
@@ -568,6 +591,10 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
   }
 
   uint8_t channel_idx = findChannelIdx(channel);
+#if MESH_WEB
+  ChannelDetails source;
+  if (getChannel(channel_idx, source)) nodeweb::messages.add(timestamp, source.name, text);
+#endif
   out_frame[i++] = channel_idx;
   uint8_t path_len = out_frame[i++] = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
 
@@ -1122,7 +1149,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     text[tlen] = 0; // ensure null
 
     reply_buf[0] = 0;
-    if (!handleCommand(text, 0, reply_buf)) {
+#if MESH_WEB
+    bool provisioned = interface_manager.lastInput() == InterfaceType::USB && setLocalPassword(*this, text, reply_buf);
+#else
+    bool provisioned = false;
+#endif
+    if (!provisioned && !handleCommand(text, 0, reply_buf)) {
       strcat(reply_buf, "Unknown command");   // reply_buf may have cmd prefix from 'text'
     }
     out_frame[0] = RESP_CODE_CLI_REPLY;
@@ -1157,6 +1189,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
+#if MESH_WEB
+        if (txt_type == TXT_TYPE_PLAIN && !attempt) nodeweb::messages.add(msg_timestamp, recipient->name, text, true);
+#endif
         if (expected_ack) {
           expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis(); // add to circular table
           expected_ack_table[next_ack_idx].ack = expected_ack;
@@ -1190,6 +1225,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       ChannelDetails channel;
       bool success = getChannel(channel_idx, channel);
       if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
+#if MESH_WEB
+        nodeweb::messages.add(msg_timestamp, channel.name, text, true, len - i);
+#endif
         writeOKFrame();
       } else {
         writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
@@ -2236,7 +2274,11 @@ void MyMesh::checkCLIRescueCmd() {
     cli_command[len - 1] = 0;  // replace newline with C string null terminator
 
     reply_buf[0] = 0;
-    if (handleCommand(cli_command, 0, reply_buf)) {
+    if (
+#if MESH_WEB
+        setLocalPassword(*this, cli_command, reply_buf) ||
+#endif
+        handleCommand(cli_command, 0, reply_buf)) {
       // command was handled, print reply output
       Serial.print("  "); Serial.print(reply_buf); Serial.println();
     } else if (strcmp(cli_command, "rebuild") == 0) {
@@ -2419,9 +2461,8 @@ void MyMesh::loop() {
     checkCLIRescueCmd();
   } else {
     checkSerialInterface();
-#if defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM) && !defined(ENABLE_USB_INTERFACE)
-    // RP2040 WiFi builds are headless and have no way into the rescue CLI (that needs a
-    // display + long-press), so serve config commands on the otherwise unused USB serial
+#if (MESH_WEB || (defined(ENABLE_WIFI_INTERFACE) && defined(RP2040_PLATFORM))) && !defined(ENABLE_USB_INTERFACE)
+    // The unframed USB port remains available for local setup on network builds.
     checkCLIRescueCmd();
 #endif
   }

@@ -1,0 +1,5 @@
+{
+  "name": "MeshWeb",
+  "version": "1.0.0",
+  "build": { "extraScript": "embed.py" }
+}

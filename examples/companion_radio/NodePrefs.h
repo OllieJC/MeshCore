@@ -1,4 +1,5 @@
 #pragma once
+#include <helpers/WebConsoleConfig.h>
 #include <cstdint> // For uint8_t, uint32_t
 #include <helpers/ConfigSerializer.h>
 #include <helpers/CommonRadioPrefs.h>
@@ -15,6 +16,13 @@ class NodePrefs : public ConfigSerializer {  // persisted to file
 public:
   float airtime_factor = 0;
   char node_name[32];
+#if MESH_WEB
+  #ifdef ADMIN_PASSWORD
+  char password[16] = ADMIN_PASSWORD;
+  #else
+  char password[16] = {};
+  #endif
+#endif
   double node_lat = 0, node_lon = 0;
   float freq = 0;
   uint8_t sf = 0;
@@ -192,6 +200,9 @@ private:
 protected:
   void structure() override {
     def("name", node_name, sizeof(node_name));
+#if MESH_WEB
+    def("pass", password, sizeof(password));
+#endif
     //def("adv_int", advert_interval);
     //def("f_adv_int", flood_advert_interval);
     def("lat", node_lat);

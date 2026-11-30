@@ -118,6 +118,9 @@ MyMesh the_mesh(radio_driver, fast_rng, rtc_clock, tables, store);
 
 /* END GLOBAL OBJECTS */
 
+#define WEB_COMPANION
+#include "../network_console/NodeConsole.h"
+
 void halt() {
   while (1) ;
 }
@@ -290,6 +293,9 @@ void setup() {
 }
 
 void loop() {
+#if MESH_WEB
+  serveMeshWeb(nodeweb::authenticate, nodeweb::api);
+#endif
   the_mesh.loop();
   interface_manager.loop();
   sensors.loop();

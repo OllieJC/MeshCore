@@ -1,3 +1,4 @@
+#include <helpers/CLIOutput.h>
 #include "MyMesh.h"
 #include <helpers/PowerProfile.h>
 #include <algorithm>
@@ -1435,7 +1436,7 @@ void MyMesh::dumpLogFile() {
     while (f.available()) {
       int c = f.read();
       if (c < 0) break;
-      Serial.print((char)c);
+      if (!cliOutput().write((uint8_t)c)) break;
     }
     f.close();
   }
@@ -1641,15 +1642,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       }
     }
   } else if (sender_timestamp == 0 && strcmp(command, "get acl") == 0) {
-    Serial.println("ACL:");
-    for (int i = 0; i < acl.getNumClients(); i++) {
-      auto c = acl.getClientByIdx(i);
-      if (c->permissions == 0) continue;  // skip deleted (or guest) entries
-
-      Serial.printf("%02X ", c->permissions);
-      mesh::Utils::printHex(Serial, c->id.pub_key, PUB_KEY_SIZE);
-      Serial.printf("\n");
-    }
+    acl.printTo(cliOutput());
     reply[0] = 0;
   } else if (memcmp(command, "discover.neighbors", 18) == 0) {
     const char* sub = command + 18;

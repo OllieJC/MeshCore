@@ -123,6 +123,8 @@ public:
   void handleCmdFrame(size_t len);
   bool advert();
   void enterCLIRescue();
+  void saveChannels() { _store->saveChannels(this); }
+  bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply);
 
   int  getRecentlyHeard(AdvertPath dest[], int max_num);
 
@@ -231,12 +233,10 @@ private:
   }
 
   void checkCLIRescueCmd();
-  bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply);
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;
 
   // helpers, short-cuts
-  void saveChannels() { _store->saveChannels(this); }
   void saveContacts();
 
   DataStore* _store;

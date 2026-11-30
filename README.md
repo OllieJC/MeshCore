@@ -11,6 +11,10 @@ general project, hardware support, and getting-started guide.
 
 ## What this fork adds
 
+### Network console
+
+Wi-Fi and Ethernet builds can be managed in a browser using the node's admin password or active Bluetooth PIN. [Network console guide](./docs/web-console.md).
+
 ### 📡 Packet filter
 
 A remote-configurable drop-rule engine for the `simple_repeater` firmware.

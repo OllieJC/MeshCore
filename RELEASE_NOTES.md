@@ -1,3 +1,4 @@
+- Wi-Fi and Ethernet builds include a browser console on port 80 with CLI access, radio settings, sensor readings and role-specific repeater or companion views. [Network console guide](./docs/web-console.md).
 - Repeaters resume listening before packet logging and stay awake for delayed
   forwards and active transmissions. Olimex Ethernet builds also accept NTP
   corrections when the clock is ahead. The Olimex repeater schedules server
