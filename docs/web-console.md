@@ -1,6 +1,6 @@
 # Network console
 
-Open `http://<node-ip>/` from the same LAN. The node serves the whole page on port 80, including its styles and scripts. The theme follows the browser until you select Light or Dark. The sign-in proof protects the password or PIN against passive capture. HTTP still exposes the session cookie, commands and replies. Someone able to modify the page in transit can change the sign-in JavaScript. Use a trusted LAN. Set or change passwords over USB, since terminal commands and the separate port 23 CLI use cleartext.
+Open `http://<node-ip>/` from the same LAN. The node serves the whole page on port 80, including its styles and scripts. The theme follows the browser until you select Light or Dark. The browser hashes the admin password or PIN locally with a fresh random salt. Over plain HTTP, anyone who captures the hash can reuse it for sign-in or firmware uploads until that credential changes. A captured PIN hash also permits offline guessing. HTTP exposes session cookies, commands and replies, so use a trusted LAN. Set or change passwords over USB, since terminal commands and the separate port 23 CLI use cleartext.
 
 Enter the node's admin password or, on a Bluetooth companion, its current six-digit pairing PIN. The sign-in form offers the Bluetooth PIN only when the node accepts one. A display-generated PIN works. Each successful sign-in sets an HTTP-only, same-site cookie for exactly 18 hours. Activity never extends it. Browsers can stay signed in independently across node reboots. The node needs the correct UTC time to check expiry. After a cold start, let the Olimex sync over NTP or set its clock over USB, then reload the page.
 
@@ -25,20 +25,26 @@ ESP32 builds stream the application into the inactive OTA partition. Repeaters u
 
 ### Direct upload
 
-From the checkout, install PyNaCl in your Python environment and run the uploader. Enter the admin password or an active Bluetooth PIN at the prompt. A successful upload restarts the device.
+The **Upload from the command line** section of the Firmware tab includes standalone Bash commands with the current node address. They use curl, shasum and an OpenSSL with `passwd -6` support. On macOS, if the system LibreSSL lacks that option, use Homebrew OpenSSL.
 
 ```sh
-python3 -m pip install PyNaCl
-python3 scripts/web-ota.py http://10.20.21.70 Olimex_ESP32_PoE_SX1262_repeater-VERSION.bin
+node=http://10.20.21.70
+image=firmware.bin
+hash=$(openssl passwd -6 -noverify) &&
+sha=$(shasum -a 256 "$image" | awk '{print $1}') &&
+curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+  -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
+  --data-binary "@$image" "$node/api/firmware/upload"
 ```
 
-For automation, pass `--password-stdin` and pipe one credential line from your secret store. A mounted secret file works directly:
+OpenSSL prompts locally for the admin password or active Bluetooth PIN. The upload endpoint accepts the raw application binary with its exact Content-Length. It checks the file’s SHA-256 separately from authentication and restarts the node after verification.
+
+The optional checkout helper uses Python 3 and the same OpenSSL executable on your PATH. For automation, `--password-stdin` reads one credential line from standard input.
 
 ```sh
+python3 scripts/web-ota.py http://10.20.21.70 firmware.bin
 python3 scripts/web-ota.py --password-stdin http://10.20.21.70 firmware.bin < /run/secrets/meshcore_admin
 ```
-
-The uploader gets a challenge from `POST /api/challenge`, then sends the raw file in a single `POST /api/firmware/upload`. It supplies `Content-Type: application/octet-stream`, an exact `Content-Length`, and `X-Firmware-SHA256` containing the full file’s 64-digit hex digest. The `X-Firmware-Proof` header contains compact JSON with the same fields as login. For this operation the boxed plaintext is `SHA-512(nonce_bytes || credential_utf8 || file_sha256_bytes)`. This binds the single-use proof to the selected file and keeps the password or PIN out of the request. Use a trusted LAN and obtain the image from a trusted source.
 
 With an existing signed-in session in a curl cookie jar, the same endpoint accepts:
 
@@ -58,8 +64,7 @@ JSON requests use POST with `Content-Type: application/json`. Send the session c
 
 | Path | Request | Response |
 | --- | --- | --- |
-| `/api/challenge` | `{}` | Fresh 24-byte nonce and the node's 32-byte public key, both hex |
-| `/api/login` | `{"nonce":"…","clientPublicKey":"…","proof":"…"}` | Session cookie and dashboard snapshot |
+| `/api/login` | Empty or `{}`, with `X-Password-Hash` header | Session cookie and dashboard snapshot |
 | `/api/firmware` | `{}` | Running version, build date, board, target and maximum upload size in bytes |
 | `/api/state` | `{}` | Build role, name, board, radio settings, readings and role-specific statistics |
 | `/api` | `{"commands":["set tx 10","get tx"],"state":true}` | Ordered CLI `replies` and optional updated dashboard in one response |
@@ -74,6 +79,9 @@ CLI batches accept up to eight lines of up to 159 bytes each. The firmware valid
 
 ### Sign-in exchange
 
-The node creates an X25519 key pair in RAM for each boot. On sign-in it issues a 30-second nonce using the platform random source and retains the last four challenges for overlapping browsers. The browser generates a new X25519 key pair and UTF-8 encodes the entered credential. It computes `SHA-512(nonce_bytes || credential_bytes)`, then encrypts that 64-byte digest with NaCl `box` (X25519-XSalsa20-Poly1305) using the same nonce, the node's public key and the browser's secret key. The login POST contains only the nonce, the browser's public key and the 80-byte authenticated ciphertext, all hex. The browser bundles TweetNaCl locally for use on HTTP LAN addresses.
+Use the same `X-Password-Hash` header for login and direct uploads. Its value is the default OpenSSL SHA-512-crypt string, `$6$<salt>$<digest>`, using 5,000 rounds. The browser generates a 16-character random salt for every login. The verifier accepts salts of 1–16 characters from the crypt alphabet (`./0-9A-Za-z`) and the standard 86-character digest.
 
-The node consumes the challenge before opening the box, recomputes the digest with its configured admin password or active six-digit PIN and compares it in constant time. A retry requires a new challenge. Reopen the page after upgrading an older node so the browser uses this sign-in flow.
+```sh
+hash=$(openssl passwd -6 -noverify) &&
+curl --fail-with-body -c cookies.txt -X POST -H "X-Password-Hash: $hash" "$node/api/login"
+```

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Install a MeshCore application image using the portal's one-time upload proof."""
+"""Install a MeshCore application image using the portal's OpenSSL password hash."""
 import argparse
 import getpass
 import hashlib
 import http.client
 import json
 from pathlib import Path
+import subprocess
 import sys
 from urllib.parse import urlsplit
-
-from nacl.public import Box, PrivateKey, PublicKey
 
 
 def upload(node, image, credential):
@@ -42,16 +41,16 @@ def upload(node, image, credential):
             checksum.update(block)
         size = source.tell()
         source.seek(0)
-        challenge = post('/api/challenge', b'{}', {'Content-Type': 'application/json'})
-        nonce = bytes.fromhex(challenge['nonce'])
-        key = PrivateKey.generate()
-        box = Box(key, PublicKey(bytes.fromhex(challenge['serverPublicKey'])))
-        digest = hashlib.sha512(nonce + credential.encode() + checksum.digest()).digest()
-        proof = {'nonce': challenge['nonce'], 'clientPublicKey': bytes(key.public_key).hex(),
-                 'proof': box.encrypt(digest, nonce).ciphertext.hex()}
+        if not credential or '\n' in credential or '\r' in credential:
+            raise ValueError('Expected a single-line password or PIN')
+        result = subprocess.run(['openssl', 'passwd', '-6', '-stdin'], input=credential.encode() + b'\n',
+                                capture_output=True, check=False)
+        if result.returncode:
+            raise ValueError('OpenSSL with passwd -6 support is required')
+        password_hash = result.stdout.decode('ascii').strip()
         return post('/api/firmware/upload', source, {
             'Content-Length': str(size), 'Content-Type': 'application/octet-stream',
-            'X-Firmware-SHA256': checksum.hexdigest(), 'X-Firmware-Proof': json.dumps(proof, separators=(',', ':'))
+            'X-Firmware-SHA256': checksum.hexdigest(), 'X-Password-Hash': password_hash
         })
 
 

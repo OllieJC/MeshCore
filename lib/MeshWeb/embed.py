@@ -5,7 +5,7 @@ from pathlib import Path
 Import("env")
 source = Path(env.subst("$PROJECT_DIR")) / "lib/MeshWeb/index.html"
 html = source.read_bytes()
-for asset in ("vendor/tweetnacl-js/nacl.min.js", "vendor/js-sha256/sha256.min.js"):
+for asset in ("vendor/js-sha512/sha512.min.js", "sha512crypt.js", "vendor/js-sha256/sha256.min.js"):
     tag = f'<script src="{asset}"></script>'.encode()
     if html.count(tag) != 1:
         raise ValueError(f"Expected one local script tag for {asset}")

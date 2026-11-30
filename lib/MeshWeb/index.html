@@ -37,7 +37,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <body>
 <header><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h3v7H1zm5-8h3v15H6zm5-5h3v20h-3zm5 8h3v12h-3zm5 7h3v5h-3z"/></svg>MeshCore</div><button id="theme" type="button">Theme · Auto</button><button id="logout" hidden>Sign out</button></header>
 <main>
-<section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="64"></label><button class="primary">Sign in</button></form></section>
+<section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="15"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
 <nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button></nav>
@@ -52,10 +52,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
 <section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
 <article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
-<details id="firmwareApi" hidden><summary>Upload from the command line</summary><p>From the MeshCore checkout, run the uploader and enter the credential you use to sign in.</p><code id="uploadCommand"></code><p>It posts the binary and a single-use proof to <code>/api/firmware/upload</code>. The same endpoint accepts a signed-in session cookie.</p></details></section>
+<details id="firmwareApi" hidden><summary>Upload from the command line</summary>
+<p>Run this in Bash with OpenSSL, curl and shasum. Set <code>image</code> to your application .bin. OpenSSL prompts for the admin password or active Bluetooth PIN and generates a random salt locally.</p>
+<pre><code><span id="uploadNode"></span>
+image='./firmware.bin'
+hash=$(openssl passwd -6 -noverify) &amp;&amp;
+sha=$(shasum -a 256 "$image" | awk '{print $1}') &amp;&amp;
+curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+  -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
+  --data-binary "@$image" "$node/api/firmware/upload"</code></pre>
+<p>Already signed in with a curl cookie jar? Use the same file checksum and send the cookie for authentication.</p>
+<pre><code>curl --fail-with-body --cookie cookies.txt -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+  -H "X-Firmware-SHA256: $sha" --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
-<script src="vendor/tweetnacl-js/nacl.min.js"></script>
+<script src="vendor/js-sha512/sha512.min.js"></script>
+<script src="sha512crypt.js"></script>
 <script src="vendor/js-sha256/sha256.min.js"></script>
 <script>
 'use strict';
@@ -86,9 +98,9 @@ function signedOut(options) {
   el('buildInfo').replaceChildren(); el('uploadStatus').textContent = '';
   el('credential').focus();
 }
-async function api(path, data = {}, signal) {
+async function api(path, data = {}, signal, headers = {}) {
   const epoch = sessionEpoch;
-  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal});
+  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(data), signal});
   const result = await response.json();
   if (epoch !== sessionEpoch) throw Error('Session changed');
   if (response.status === 401 && path !== '/login') signedOut(result);
@@ -195,7 +207,7 @@ function showFirmware(info) {
   el('image').dataset.capacity = info.capacity;
   el('image').dataset.target = info.target;
   el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
-  el('uploadCommand').textContent = 'python3 scripts/web-ota.py '+location.origin+' '+info.target+'-VERSION.bin';
+  el('uploadNode').textContent = 'node=' + "'" + location.origin.replaceAll("'", "'\\''") + "'";
 }
 async function selectTab(id) {
   tab = id; const gen = ++generation; clearTimeout(poll);
@@ -218,29 +230,10 @@ async function selectTab(id) {
 }
 tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
 document.addEventListener('visibilitychange', schedule);
-const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
-function unhex(text, bytes) {
-  if (typeof text !== 'string' || text.length !== bytes*2 || !/^[a-f0-9]+$/i.test(text)) throw Error('Invalid login challenge');
-  return Uint8Array.from(text.match(/../g), pair => parseInt(pair,16));
-}
-async function loginProof(credential) {
-  const challenge = await api('/challenge');
-  const nonce = unhex(challenge.nonce,24);
-  const serverPublicKey = unhex(challenge.serverPublicKey,32);
-  const client = nacl.box.keyPair();
-  const entry = new TextEncoder().encode(credential);
-  const salted = new Uint8Array(nonce.length + entry.length);
-  salted.set(nonce);
-  salted.set(entry,nonce.length);
-  const digest = nacl.hash(salted);
-  const proof = nacl.box(digest,nonce,serverPublicKey,client.secretKey);
-  client.secretKey.fill(0); entry.fill(0); salted.fill(0); digest.fill(0);
-  return {nonce:challenge.nonce, clientPublicKey:hex(client.publicKey), proof:hex(proof)};
-}
 form('login',async () => {
   const credential = el('credential').value;
   el('credential').value = '';
-  const data = await api('/login',await loginProof(credential));
+  const data = await api('/login',{},undefined,{'X-Password-Hash':await passwordHash(credential)});
   showState(data); await selectTab('overview');
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });

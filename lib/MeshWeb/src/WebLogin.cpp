@@ -1,82 +1,45 @@
 #include <helpers/WebConsoleConfig.h>
 #if MESH_WEB || !defined(ARDUINO)
 #include "WebLogin.h"
-#include "WebLoginCrypto.h"
 
-namespace {
-template<size_t N> void putHex(JsonDocument& out, const char* field, const uint8_t (&bytes)[N]) {
-  static const char digits[] = "0123456789abcdef";
-  char hex[2*N+1];
-  for (size_t i = 0; i < N; ++i) {
-    hex[2*i] = digits[bytes[i] >> 4];
-    hex[2*i+1] = digits[bytes[i] & 15];
-  }
-  hex[2*N] = 0;
-  out[field] = hex;
+void WebLogin::clear() {
+  webWipe(entry, sizeof(entry));
+  webWipe(&work, sizeof(work));
 }
 
-int digit(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
-}
-
-template<size_t N> bool getHex(JsonVariantConst value, uint8_t (&out)[N]) {
-  JsonString s = value.as<JsonString>();
-  if (!s || s.size() != 2*N) return false;
-  for (size_t i = 0; i < N; ++i) {
-    int hi = digit(s.c_str()[2*i]), lo = digit(s.c_str()[2*i+1]);
-    if (hi < 0 || lo < 0) return false;
-    out[i] = (hi << 4) | lo;
-  }
-  return true;
-}
-}
-
-void WebLogin::expire(uint32_t now) {
-  for (auto& slot : slots)
-    if (slot.pending && now - slot.issued >= 30000) slot.pending = false;
-}
-
-bool WebLogin::issue(uint32_t now, RandomBytes random, JsonDocument& out) {
-  if (!initialized) {
-    if (!random(secret, sizeof(secret)) || !webBoxPublicKey(publicKey, secret)) return false;
-    initialized = true;
-  }
-  auto& slot = slots[next];
-  slot.pending = false;
-  if (!random(slot.nonce, sizeof(slot.nonce))) return false;
-  slot.issued = now;
-  slot.pending = true;
-  next = (next + 1) % (sizeof(slots)/sizeof(slots[0]));
-  putHex(out, "nonce", slot.nonce);
-  putHex(out, "serverPublicKey", publicKey);
+bool WebLogin::start(const char* hash, const WebCredentials& credentials) {
+  static const char alphabet[] = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  if (!hash || strncmp(hash, "$6$", 3)) return false;
+  const char* salt = hash + 3;
+  const size_t len = strspn(salt, alphabet);
+  if (!len || len > 16 || salt[len] != '$' || strlen(salt + len + 1) != 86 ||
+      strspn(salt + len + 1, alphabet) != 86) return false;
+  checkingPin = !credentials.password || !*credentials.password || strlen(credentials.password) >= sizeof(entry);
+  if (checkingPin) {
+    if (!credentials.formatPin(entry)) return false;
+  } else strcpy(entry, credentials.password);
+  webCryptStart(&work, entry, salt, len);
   return true;
 }
 
-bool WebLogin::verify(uint32_t now, JsonObjectConst input, const WebCredentials& credentials,
-                      char (&matched)[16], const uint8_t* imageHash) {
-  matched[0] = 0;
-  uint8_t nonce[24];
-  if (!getHex(input["nonce"], nonce)) return false;
-  expire(now);
-  for (auto& slot : slots) {
-    if (!slot.pending || memcmp(slot.nonce, nonce, sizeof(nonce)) != 0) continue;
-    slot.pending = false;
-    uint8_t clientKey[32], box[80], digest[64];
-    if (input.size() != 3 || !getHex(input["clientPublicKey"], clientKey) ||
-        !getHex(input["proof"], box) || !webBoxOpenDigest(digest, box, nonce, clientKey, secret)) return false;
-    if (webDigestMatches(digest, nonce, credentials.password, imageHash)) {
-      strcpy(matched, credentials.password);
-      return true;
-    }
-    if (credentials.formatPin(matched)) {
-      if (webDigestMatches(digest, nonce, matched, imageHash)) return true;
-      memset(matched, 0, sizeof(matched));
-    }
-    return false;
+WebLogin::Result WebLogin::step(const char* hash, const WebCredentials& credentials, char (&matched)[16]) {
+  int done = webCryptStep(&work);
+  if (!done) return Pending;
+  char pin[16] = {};
+  credentials.formatPin(pin);
+  const char* current = checkingPin ? pin : credentials.password;
+  Result result = Denied;
+  if (done > 0 && current && !strcmp(entry, current) && webCryptMatches(&work, hash + 4 + work.saltLen)) {
+    strcpy(matched, entry);
+    result = Accepted;
+  } else if (done > 0 && !checkingPin && pin[0]) {
+    checkingPin = true;
+    strcpy(entry, pin);
+    webCryptStart(&work, entry, hash + 3, work.saltLen);
+    result = Pending;
   }
-  return false;
+  webWipe(pin, sizeof(pin));
+  if (result != Pending) clear();
+  return result;
 }
 #endif

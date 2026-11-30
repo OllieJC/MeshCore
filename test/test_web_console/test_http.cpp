@@ -149,12 +149,12 @@ TEST(WebConsole, StreamsOnlyTheFirmwareEndpointAfterCompleteHeaders) {
   const std::string headers = " HTTP/1.1\r\nContent-Type: application/octet-stream\r\n"
       "Content-Length: 1340000\r\nX-Firmware-SHA256: " + checksum + "\r\n";
   HttpRequest req;
-  EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "X-Firmware-Proof: {}\r\n"), HttpRequest::Pending);
+  EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "X-Password-Hash: $6$fixture\r\n"), HttpRequest::Pending);
   EXPECT_EQ(feed(req, "\r\n"), HttpRequest::Upload);
-  EXPECT_STREQ(req.proof.get(), "{}");
+  EXPECT_STREQ(req.passwordHash, "$6$fixture");
   EXPECT_EQ(req.length, 1340000u);
   req.reset();
-  EXPECT_FALSE(req.proof);
+  EXPECT_STREQ(req.passwordHash, "");
   EXPECT_EQ(feed(req, "POST /api/state" + headers + "\r\n"), HttpRequest::Invalid);
   req.reset();
   EXPECT_EQ(feed(req, "POST /api/firmware/upload" + headers + "X-Firmware-SHA256: " + checksum + "\r\n\r\n"), HttpRequest::Invalid);
@@ -175,4 +175,15 @@ TEST(WebConsole, ChecksTargetAndApplicationHeaderAcrossReadBoundaries) {
   memcpy(header + 32, "\x32\x54\xcd\xab", 4);
   EXPECT_TRUE(check.espAppHeader(0, header, 33));
   EXPECT_TRUE(check.espAppHeader(33, header + 33, 3));
+}
+
+TEST(WebConsole, AcceptsBodylessLoginAndBoundsTheCredentialHeader) {
+  const std::string path = "POST /api/login HTTP/1.1\r\n";
+  HttpRequest req;
+  EXPECT_EQ(feed(req, path+"X-Password-Hash: example\r\n\r\n"), HttpRequest::Ready);
+  EXPECT_STREQ(req.passwordHash, "example");
+  req.reset();
+  EXPECT_EQ(feed(req, path+"X-Password-Hash: a\r\nX-Password-Hash: b\r\n\r\n"), HttpRequest::Invalid);
+  req.reset();
+  EXPECT_EQ(feed(req, path+"X-Password-Hash: "+std::string(107,'x')+"\r\n\r\n"), HttpRequest::Invalid);
 }

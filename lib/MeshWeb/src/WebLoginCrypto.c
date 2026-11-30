@@ -3,20 +3,9 @@
 #include "WebLoginCrypto.h"
 #include <string.h>
 
-// ESP-IDF provides libsodium on the Olimex. Other network targets use the
-// compatible public-domain box primitives and MeshCore's existing SHA-512.
-// ESP32 BLE builds also need that smaller backend to fit their OTA slot.
-#if defined(ESP_PLATFORM) && !defined(BLE_PIN_CODE) && __has_include(<sodium/crypto_box.h>)
-#include <sodium/core.h>
-#include <sodium/crypto_auth_hmacsha512.h>
-#include <sodium/crypto_box.h>
-#include <sodium/crypto_hash_sha512.h>
-#include <sodium/crypto_scalarmult.h>
-#include <sodium/utils.h>
-#define WEB_SODIUM 1
-#else
-#include "../vendor/tweetnacl/box.inc"
 #include "../../ed25519/sha512.h"
+#ifdef ESP_PLATFORM
+#include <mbedtls/sha512.h>
 #endif
 
 void webWipe(void* memory, size_t size) {
@@ -25,22 +14,16 @@ void webWipe(void* memory, size_t size) {
 }
 
 int webEqual(const void* a, const void* b, size_t size) {
-#if WEB_SODIUM
-  return sodium_memcmp(a, b, size) == 0;
-#else
-  return vn(a, b, size) == 0;
-#endif
+  const uint8_t* x = a;
+  const uint8_t* y = b;
+  volatile uint8_t diff = 0;
+  for (size_t i = 0; i < size; ++i) diff |= x[i] ^ y[i];
+  return diff == 0;
 }
 
 // HMAC-SHA-512 with a 64-byte key and a 32-byte tag.
 void webSessionMac(uint8_t out[32], const uint8_t key[64], const char* message) {
   uint8_t digest[64];
-#if WEB_SODIUM
-  crypto_auth_hmacsha512_state state;
-  crypto_auth_hmacsha512_init(&state, key, 64);
-  crypto_auth_hmacsha512_update(&state, (const uint8_t*)message, strlen(message));
-  crypto_auth_hmacsha512_final(&state, digest);
-#else
   uint8_t pad[128];
   sha512_context state;
   memset(pad, 0x36, sizeof(pad));
@@ -55,56 +38,87 @@ void webSessionMac(uint8_t out[32], const uint8_t key[64], const char* message) 
   sha512_update(&state, digest, sizeof(digest));
   sha512_final(&state, digest);
   webWipe(pad, sizeof(pad));
-#endif
   memcpy(out, digest, 32);
   webWipe(&state, sizeof(state));
   webWipe(digest, sizeof(digest));
 }
 
-int webBoxPublicKey(uint8_t publicKey[32], const uint8_t secretKey[32]) {
-#if WEB_SODIUM
-  if (sodium_init() < 0) return 0;
-#endif
-  return crypto_scalarmult_base(publicKey, secretKey) == 0;
-}
+// Ulrich Drepper's SHA-crypt specification, restricted to MeshCore's credential lengths.
+void webCryptStart(WebCrypt* w, const char* password, const char* salt, size_t saltLen) {
+  const uint8_t* pw = (const uint8_t*)password;
+  const uint8_t* s = (const uint8_t*)salt;
+  size_t len = strlen(password);
+  uint8_t tmp[64];
+  sha512_context ctx;
+  w->passwordLen = len;
+  w->saltLen = saltLen;
+  w->round = 0;
 
-int webBoxOpenDigest(uint8_t digest[64], const uint8_t box[80], const uint8_t nonce[24],
-                     const uint8_t clientKey[32], const uint8_t secretKey[32]) {
-#if WEB_SODIUM
-  return crypto_box_open_easy(digest, box, 80, nonce, clientKey, secretKey) == 0;
-#else
-  // NaCl's original API pads the first 16 ciphertext and 32 plaintext bytes.
-  // Reject non-contributory X25519 keys, as libsodium's box API does.
-  uint8_t shared[32], key[32], padded[96] = {0}, plain[96];
-  static const uint8_t zero[32] = {0};
-  crypto_scalarmult(shared, secretKey, clientKey);
-  int ok = crypto_verify_32(shared, zero) != 0;
-  if (ok) {
-    crypto_core_hsalsa20(key, zero, shared, sigma);
-    memcpy(padded + 16, box, 80);
-    ok = crypto_secretbox_open(plain, padded, sizeof(padded), nonce, key) == 0;
-    if (ok) memcpy(digest, plain + 32, 64);
+  sha512_init(&ctx);
+  sha512_update(&ctx, pw, len);
+  sha512_update(&ctx, s, saltLen);
+  sha512_update(&ctx, pw, len);
+  sha512_final(&ctx, tmp);
+
+  sha512_init(&ctx);
+  sha512_update(&ctx, pw, len);
+  sha512_update(&ctx, s, saltLen);
+  sha512_update(&ctx, tmp, len);
+  for (size_t n = len; n; n >>= 1) {
+    if (n & 1) sha512_update(&ctx, tmp, 64);
+    else sha512_update(&ctx, pw, len);
   }
-  webWipe(shared, sizeof(shared)); webWipe(key, sizeof(key)); webWipe(plain, sizeof(plain));
-  return ok;
-#endif
+  sha512_final(&ctx, w->digest);
+
+  sha512_init(&ctx);
+  for (size_t i = 0; i < len; ++i) sha512_update(&ctx, pw, len);
+  sha512_final(&ctx, tmp);
+  memcpy(w->passwordBytes, tmp, len);
+  sha512_init(&ctx);
+  for (unsigned i = 0; i < 16u + w->digest[0]; ++i) sha512_update(&ctx, s, saltLen);
+  sha512_final(&ctx, tmp);
+  memcpy(w->saltBytes, tmp, saltLen);
+  webWipe(&ctx, sizeof(ctx));
+  webWipe(tmp, sizeof(tmp));
 }
 
-int webDigestMatches(const uint8_t digest[64], const uint8_t nonce[24], const char* credential, const uint8_t* imageHash) {
-  if (!credential) return 0;
-  size_t len = strlen(credential);
-  if (len == 0 || len > 15) return 0; // MeshCore's credential store is 16 bytes including NUL.
-  uint8_t salted[24 + 15 + 32], expected[64];
-  memcpy(salted, nonce, 24);
-  memcpy(salted + 24, credential, len);
-  if (imageHash) { memcpy(salted + 24 + len, imageHash, 32); len += 32; }
-#if WEB_SODIUM
-  crypto_hash_sha512(expected, salted, 24 + len);
+static size_t append(uint8_t* out, const uint8_t* bytes, size_t n) {
+  memcpy(out, bytes, n);
+  return n;
+}
+
+int webCryptStep(WebCrypt* w) {
+  uint8_t input[64 + 2 * sizeof(w->passwordBytes) + sizeof(w->saltBytes)];
+  for (unsigned i = 0; i < 16 && w->round < 5000; ++i, ++w->round) {
+    unsigned odd = w->round & 1;
+    size_t n = odd ? append(input, w->passwordBytes, w->passwordLen) : append(input, w->digest, 64);
+    if (w->round % 3) n += append(input + n, w->saltBytes, w->saltLen);
+    if (w->round % 7) n += append(input + n, w->passwordBytes, w->passwordLen);
+    n += odd ? append(input + n, w->digest, 64) : append(input + n, w->passwordBytes, w->passwordLen);
+#ifdef ESP_PLATFORM
+    int rc = mbedtls_sha512_ret(input, n, w->digest, 0);
 #else
-  sha512(salted, 24 + len, expected);
+    int rc = sha512(input, n, w->digest);
 #endif
-  int match = webEqual(expected, digest, sizeof(expected));
-  webWipe(salted, sizeof(salted)); webWipe(expected, sizeof(expected));
+    if (rc) { webWipe(input, sizeof(input)); return -1; }
+  }
+  webWipe(input, sizeof(input));
+  return w->round == 5000;
+}
+
+int webCryptMatches(const WebCrypt* w, const char* encoded) {
+  static const char digits[] = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const uint8_t* d = w->digest;
+  char tag[86];
+  // SHA-512-crypt emits triples (0,21,42), (22,43,1), (44,2,23), ...
+  for (unsigned i = 0, a = 0; i < 21; ++i, a = (a + 22) % 63) {
+    uint32_t v = ((uint32_t)d[a] << 16) | ((uint32_t)d[(a + 21) % 63] << 8) | d[(a + 42) % 63];
+    for (unsigned j = 0; j < 4; ++j, v >>= 6) tag[4*i+j] = digits[v & 63];
+  }
+  tag[84] = digits[d[63] & 63];
+  tag[85] = digits[d[63] >> 6];
+  int match = webEqual(tag, encoded, sizeof(tag));
+  webWipe(tag, sizeof(tag));
   return match;
 }
 #endif

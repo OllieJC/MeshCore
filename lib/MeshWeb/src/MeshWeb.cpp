@@ -11,7 +11,6 @@
 #include <Arduino.h>
 #if defined(NRF52_PLATFORM)
   #include <RAK13800_W5100S.h>
-  #include <Adafruit_nRFCrypto.h>
   static EthernetServer server(80);
   static EthernetClient client;
 #else
@@ -25,9 +24,6 @@
     #include <ETH.h>
   #elif defined(ETHERNET_USE_CH390)
     #include <ESP32_CH390.h>
-  #endif
-  #ifdef RP2040_PLATFORM
-    #include <pico/rand.h>
   #endif
 #endif
 
@@ -48,23 +44,6 @@ size_t received;
 uint32_t lastByte;
 FirmwareTargetCheck targetCheck;
 
-bool randomBytes(uint8_t* bytes, size_t size) {
-#ifdef NRF52_PLATFORM
-  return nRFCrypto.Random.generate(bytes, size);
-#elif defined(RP2040_PLATFORM)
-  while (size) {
-    rng_128_t random;
-    get_rand_128(&random);
-    size_t n = size < sizeof(random) ? size : sizeof(random);
-    memcpy(bytes, &random, n);
-    bytes += n; size -= n;
-  }
-#else
-  esp_fill_random(bytes, size);
-#endif
-  return true;
-}
-
 bool networkReady() {
 #if defined(NRF52_PLATFORM)
   return Ethernet.localIP() != IPAddress() && Ethernet.linkStatus() != LinkOFF;
@@ -81,6 +60,8 @@ void closeClient() {
   if (uploading) { uploading->cancel(); uploading = nullptr; }
   client.stop();
   active = false;
+  if (webLogin.active()) webLogin.clear();
+  webWipe(request.passwordHash, sizeof(request.passwordHash));
   sending = nullptr;
   payload = String();
   memset(request.data, 0, sizeof(request.data));
@@ -138,22 +119,9 @@ void signInPrompt(const WebCredentials& credentials, bool loggedOut) {
        loggedOut ? "Set-Cookie: mesh_session=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0\r\n" : "");
 }
 
-void beginUpload(const WebFirmware* firmware, WebCredentials credentials) {
+void beginUpload(const WebFirmware* firmware) {
   uint8_t digest[32];
   mesh::Utils::fromHex(digest, sizeof(digest), request.digest);
-  if (request.proof) {
-    const uint32_t now = millis();
-    if (webLogin.throttled(now)) { json("429 Too Many Requests", "Try again in 30 seconds"); return; }
-    JsonDocument proof;
-    char matched[16];
-    if (deserializeJson(proof, request.proof.get(), DeserializationOption::NestingLimit(1)) ||
-        !webLogin.verify(now, proof.as<JsonObjectConst>(), credentials, matched, digest)) {
-      webLogin.deny(now);
-      json("401 Unauthorized", "Incorrect credential, image checksum or expired challenge");
-      return;
-    }
-    webLogin.allow();
-  } else if (!WebSession::accepts(request.token, credentials)) { signInPrompt(credentials, false); return; }
   if (!firmware || !firmware->capacity()) { json("409 Conflict", "Firmware upload unavailable on this build"); return; }
   if (request.length > firmware->capacity()) { json("413 Content Too Large", "Image exceeds OTA capacity"); return; }
   if (request.length < 256) { json("400 Bad Request", "Expected an application .bin"); return; }
@@ -189,7 +157,8 @@ void uploadBytes(uint8_t* bytes, size_t count) {
   else { payload = "{\"rebooting\":true}"; json("200 OK", nullptr); }
 }
 
-void dispatch(GetWebCredentials getCredentials, WebApi api) {
+void dispatch(const WebCredentials& credentials, WebApi api, const WebFirmware* firmware,
+              const char* matched = nullptr) {
   if (!request.post && !strcmp(request.path, "/")) {
     respond("200 OK", "text/html; charset=utf-8", sizeof(consolePage), "Content-Encoding: gzip\r\n");
     sending = consolePage;
@@ -201,42 +170,34 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
     return;
   }
   const bool login = !strcmp(request.path, "/api/login");
-  const bool challenge = !strcmp(request.path, "/api/challenge");
-  const WebCredentials credentials = getCredentials();
-  if (!credentials.epoch && (login || challenge || *request.token)) {
+  const bool upload = !strcmp(request.path, "/api/firmware/upload");
+  if (!credentials.epoch && (login || (!request.passwordHash[0] && *request.token))) {
     json("503 Unavailable", "Waiting for the node clock. Sync its time and reload.");
     return;
   }
-  if (!login && !challenge && !WebSession::accepts(request.token, credentials)) {
+  if (!matched && (login || (upload && request.passwordHash[0]))) {
+    if (webLogin.throttled(millis())) { json("429 Too Many Requests", "Try again in 30 seconds"); return; }
+    if (!webLogin.start(request.passwordHash, credentials)) {
+      webLogin.deny(millis());
+      json("401 Unauthorized", "Incorrect password hash");
+    }
+    return;
+  }
+  if (!matched && !WebSession::accepts(request.token, credentials)) {
     signInPrompt(credentials, false);
     return;
   }
+  if (upload) {
+    beginUpload(firmware);
+    if (uploading && request.used) uploadBytes((uint8_t*)request.data, request.used);
+    return;
+  }
   JsonDocument in, out;
-  if (deserializeJson(in, request.data, DeserializationOption::NestingLimit(3)) || !in.is<JsonObject>()) {
+  if (request.length && (deserializeJson(in, request.data, DeserializationOption::NestingLimit(3)) || !in.is<JsonObject>())) {
     json("400 Bad Request", "Expected a JSON object");
     return;
   }
-  char matched[16] = {};
-  if ((login || challenge) && webLogin.throttled(millis())) {
-    json("429 Too Many Requests", "Try again in 30 seconds");
-    return;
-  }
-  if (challenge) {
-    if (!webLogin.issue(millis(), randomBytes, out)) {
-      json("503 Unavailable", "Login challenge unavailable");
-      return;
-    }
-    serializeJson(out, payload);
-    json("200 OK", nullptr);
-    return;
-  }
-  if (login) {
-    if (!webLogin.verify(millis(), in.as<JsonObjectConst>(), credentials, matched)) {
-      webLogin.deny(millis());
-      json("401 Unauthorized", "Incorrect credential or expired challenge");
-      return;
-    }
-  } else if (!strcmp(request.path, "/api/logout")) {
+  if (!strcmp(request.path, "/api/logout")) {
     signInPrompt(credentials, true);
     return;
   }
@@ -253,7 +214,6 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
       json("503 Unavailable", "Session signing unavailable");
       return;
     }
-    webLogin.allow();
     snprintf(cookie, sizeof(cookie), "Set-Cookie: mesh_session=%s; Path=/api; HttpOnly; SameSite=Strict; Max-Age=%lu\r\n",
              token, (unsigned long)WebSession::lifetime);
   }
@@ -261,7 +221,7 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
 }
 }
 
-bool meshWebUpdating() { return uploading || rebootAfterReply; }
+bool meshWebUpdating() { return webLogin.active() || uploading || rebootAfterReply; }
 
 void meshWebLoadPreferences(KeyValueStore* prefs) { web.load(prefs); }
 
@@ -330,7 +290,7 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
     opened = now;
     request.reset();
   }
-  if (!client.connected() || (uploading ? now - lastByte >= 15000 || now - opened >= 600000 : now - opened >= 5000)) { closeClient(); return; }
+  if (!client.connected() || (uploading ? now - lastByte >= 15000 || now - opened >= 600000 : now - opened >= (webLogin.active() ? 30000u : 5000u))) { closeClient(); return; }
   if (sending) {
     const bool header = headerSent < headerSize;
     const uint8_t* data = header ? (const uint8_t*)headers + headerSent : sending;
@@ -356,6 +316,24 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
     }
     return;
   }
+  if (webLogin.active()) {
+    const auto credentials = getCredentials();
+    char matched[16] = {};
+    switch (webLogin.step(request.passwordHash, credentials, matched)) {
+      case WebLogin::Pending: return;
+      case WebLogin::Denied:
+        webLogin.deny(now);
+        json("401 Unauthorized", "Incorrect password hash");
+        break;
+      case WebLogin::Accepted:
+        webLogin.allow();
+        dispatch(credentials, api, firmware, matched);
+        break;
+    }
+    webWipe(matched, sizeof(matched));
+    opened = now;
+    return;
+  }
   uint8_t buf[256];
   int available = client.available();
   if (available <= 0) return;
@@ -365,11 +343,13 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
   for (int i = 0; i < n; ++i) {
     auto result = request.feed(buf[i]);
     if (result == HttpRequest::Upload) {
-      beginUpload(firmware, getCredentials());
-      if (uploading) uploadBytes(buf + i + 1, n - i - 1);
+      // Keep any image bytes coalesced with the headers while checking the credential.
+      request.used = n - i - 1;
+      memcpy(request.data, buf + i + 1, request.used);
+      dispatch(getCredentials(), api, firmware);
       break;
     }
-    if (result == HttpRequest::Ready) { dispatch(getCredentials, api); break; }
+    if (result == HttpRequest::Ready) { dispatch(getCredentials(), api, firmware); break; }
     if (result == HttpRequest::Invalid) { json("400 Bad Request", "Invalid request"); break; }
   }
 }

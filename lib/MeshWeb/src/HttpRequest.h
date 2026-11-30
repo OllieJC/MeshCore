@@ -2,7 +2,6 @@
 
 #include "WebSession.h"
 #include <stdlib.h>
-#include <memory>
 #include <string.h>
 #include <strings.h>
 
@@ -12,7 +11,7 @@ struct HttpRequest {
   static constexpr size_t maxBody = 640;
   char data[maxBody + 1] = {};
   char digest[65] = {};
-  std::unique_ptr<char[]> proof; // Allocated only for a direct firmware upload.
+  char passwordHash[107] = {}; // $6$ + 16 salt characters + $ + 86 digest characters.
   bool binary = false;
   char path[32] = {};
   WebSession::Token token = {};
@@ -21,7 +20,7 @@ struct HttpRequest {
 
   void reset() {
     path[0] = token[0] = digest[0] = 0;
-    proof.reset();
+    passwordHash[0] = 0;
     binary = false;
     used = total = length = 0;
     body = post = json = hasLength = false;
@@ -63,6 +62,7 @@ struct HttpRequest {
       strcpy(path, start);
     } else if (!data[0]) {
       if (!post) return length ? Invalid : Ready;
+      if (!length && !strcmp(path, "/api/login")) return Ready;
       if (!hasLength || !length) return Invalid;
       if (!strcmp(path, "/api/firmware/upload")) return binary && digest[0] ? Upload : Invalid;
       if (!json || length > maxBody) return Invalid;
@@ -83,12 +83,11 @@ struct HttpRequest {
         json = !strcasecmp(value, "application/json");
         binary = !strcasecmp(value, "application/octet-stream");
         if (!json && !binary) return Invalid;
-      } else if (!strcasecmp(data, "X-Firmware-Proof")) {
+      } else if (!strcasecmp(data, "X-Password-Hash")) {
         const size_t len = strlen(value);
-        if (proof || strcmp(path, "/api/firmware/upload") || !len || len > 350) return Invalid;
-        proof.reset(new (std::nothrow) char[len + 1]);
-        if (!proof) return Invalid;
-        memcpy(proof.get(), value, len + 1);
+        if (passwordHash[0] || !len || len >= sizeof(passwordHash) ||
+            (strcmp(path, "/api/login") && strcmp(path, "/api/firmware/upload"))) return Invalid;
+        memcpy(passwordHash, value, len + 1);
       } else if (!strcasecmp(data, "X-Firmware-SHA256")) {
         if (digest[0] || strlen(value) != 64 || strspn(value, "0123456789abcdefABCDEF") != 64) return Invalid;
         memcpy(digest, value, sizeof(digest));
