@@ -1,5 +1,6 @@
 #pragma once
 
+#include "WebSession.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -10,7 +11,7 @@ struct HttpRequest {
   static constexpr size_t maxBody = 640;
   char data[maxBody + 1] = {};
   char path[32] = {};
-  char token[33] = {};
+  WebSession::Token token = {};
   size_t used = 0, total = 0, length = 0;
   bool body = false, post = false, json = false, hasLength = false;
 
@@ -24,7 +25,7 @@ struct HttpRequest {
     char* next;
     for (char* part = strtok_r(value, ";", &next); part; part = strtok_r(nullptr, ";", &next)) {
       while (*part == ' ') ++part;
-      if (strncmp(part, "mesh_session=", 13) == 0 && strlen(part + 13) == 32)
+      if (strncmp(part, "mesh_session=", 13) == 0 && strlen(part + 13) == WebSession::tokenLength)
         memcpy(token, part + 13, sizeof(token));
     }
   }

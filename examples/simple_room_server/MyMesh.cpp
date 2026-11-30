@@ -1,3 +1,4 @@
+#include <helpers/WebConsoleControl.h>
 #include <helpers/CLIOutput.h>
 #include "MyMesh.h"
 
@@ -727,6 +728,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
   radio_driver.setTxPower(_prefs.tx_power_dbm);
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
 
+  meshWebLoadPreferences(_prefs.getCustom());
   board.attachDynamicPrefs(_prefs.getCustom());
 
   updateAdvertTimer();

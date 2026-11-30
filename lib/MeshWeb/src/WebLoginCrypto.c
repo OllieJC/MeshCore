@@ -8,6 +8,7 @@
 // ESP32 BLE builds also need that smaller backend to fit their OTA slot.
 #if defined(ESP_PLATFORM) && !defined(BLE_PIN_CODE) && __has_include(<sodium/crypto_box.h>)
 #include <sodium/core.h>
+#include <sodium/crypto_auth_hmacsha512.h>
 #include <sodium/crypto_box.h>
 #include <sodium/crypto_hash_sha512.h>
 #include <sodium/crypto_scalarmult.h>
@@ -18,9 +19,46 @@
 #include "../../ed25519/sha512.h"
 #endif
 
-static void wipe(void* memory, size_t size) {
+void webWipe(void* memory, size_t size) {
   volatile uint8_t* p = (volatile uint8_t*)memory;
   while (size--) *p++ = 0;
+}
+
+int webEqual(const void* a, const void* b, size_t size) {
+#if WEB_SODIUM
+  return sodium_memcmp(a, b, size) == 0;
+#else
+  return vn(a, b, size) == 0;
+#endif
+}
+
+// HMAC-SHA-512 with a 64-byte key and a 32-byte tag.
+void webSessionMac(uint8_t out[32], const uint8_t key[64], const char* message) {
+  uint8_t digest[64];
+#if WEB_SODIUM
+  crypto_auth_hmacsha512_state state;
+  crypto_auth_hmacsha512_init(&state, key, 64);
+  crypto_auth_hmacsha512_update(&state, (const uint8_t*)message, strlen(message));
+  crypto_auth_hmacsha512_final(&state, digest);
+#else
+  uint8_t pad[128];
+  sha512_context state;
+  memset(pad, 0x36, sizeof(pad));
+  for (size_t i = 0; i < 64; ++i) pad[i] ^= key[i];
+  sha512_init(&state);
+  sha512_update(&state, pad, sizeof(pad));
+  sha512_update(&state, (const uint8_t*)message, strlen(message));
+  sha512_final(&state, digest);
+  for (size_t i = 0; i < sizeof(pad); ++i) pad[i] ^= 0x36 ^ 0x5c;
+  sha512_init(&state);
+  sha512_update(&state, pad, sizeof(pad));
+  sha512_update(&state, digest, sizeof(digest));
+  sha512_final(&state, digest);
+  webWipe(pad, sizeof(pad));
+#endif
+  memcpy(out, digest, 32);
+  webWipe(&state, sizeof(state));
+  webWipe(digest, sizeof(digest));
 }
 
 int webBoxPublicKey(uint8_t publicKey[32], const uint8_t secretKey[32]) {
@@ -47,7 +85,7 @@ int webBoxOpenDigest(uint8_t digest[64], const uint8_t box[80], const uint8_t no
     ok = crypto_secretbox_open(plain, padded, sizeof(padded), nonce, key) == 0;
     if (ok) memcpy(digest, plain + 32, 64);
   }
-  wipe(shared, sizeof(shared)); wipe(key, sizeof(key)); wipe(plain, sizeof(plain));
+  webWipe(shared, sizeof(shared)); webWipe(key, sizeof(key)); webWipe(plain, sizeof(plain));
   return ok;
 #endif
 }
@@ -61,12 +99,11 @@ int webDigestMatches(const uint8_t digest[64], const uint8_t nonce[24], const ch
   memcpy(salted + 24, credential, len);
 #if WEB_SODIUM
   crypto_hash_sha512(expected, salted, 24 + len);
-  int match = sodium_memcmp(expected, digest, sizeof(expected)) == 0;
 #else
   sha512(salted, 24 + len, expected);
-  int match = vn(expected, digest, sizeof(expected)) == 0;
 #endif
-  wipe(salted, sizeof(salted)); wipe(expected, sizeof(expected));
+  int match = webEqual(expected, digest, sizeof(expected));
+  webWipe(salted, sizeof(salted)); webWipe(expected, sizeof(expected));
   return match;
 }
 #endif

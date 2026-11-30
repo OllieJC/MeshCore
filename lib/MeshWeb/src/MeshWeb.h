@@ -9,13 +9,13 @@ struct WebCredentials {
   const char* password;
   uint32_t bluetoothPin;
 
-  bool matches(const char* entry) const {
-    if (!entry || !*entry) return false;
-    if (password && *password && !strcmp(entry, password)) return true;
+  uint32_t epoch; // Zero until the node clock is usable.
+  bool (*readSecret)(uint8_t (&out)[64]);
+
+  bool formatPin(char (&pin)[16]) const {
     if (!bluetoothPin) return false;
-    char pin[12];
     snprintf(pin, sizeof(pin), "%06lu", (unsigned long)bluetoothPin);
-    return !strcmp(entry, pin);
+    return true;
   }
 
   void describeLogin(JsonDocument& out) const { out["bluetoothPinLogin"] = bluetoothPin != 0; }

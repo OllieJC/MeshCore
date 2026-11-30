@@ -1,3 +1,4 @@
+#include <helpers/WebConsoleControl.h>
 #include <helpers/CLIOutput.h>
 #include "MyMesh.h"
 #include <helpers/PowerProfile.h>
@@ -1327,6 +1328,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
                      radio_driver.getRxBoostedGainMode() ? "Enabled" : "Disabled");
 
+  meshWebLoadPreferences(_prefs.getCustom());
   board.attachDynamicPrefs(_prefs.getCustom());
 
   updateAdvertTimer();

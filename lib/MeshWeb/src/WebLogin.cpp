@@ -71,8 +71,7 @@ bool WebLogin::verify(uint32_t now, JsonObjectConst input, const WebCredentials&
       strcpy(matched, credentials.password);
       return true;
     }
-    if (credentials.bluetoothPin) {
-      snprintf(matched, sizeof(matched), "%06lu", (unsigned long)credentials.bluetoothPin);
+    if (credentials.formatPin(matched)) {
       if (webDigestMatches(digest, nonce, matched)) return true;
       memset(matched, 0, sizeof(matched));
     }

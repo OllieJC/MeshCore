@@ -1,6 +1,8 @@
 #include <helpers/WebConsoleConfig.h>
 #if MESH_WEB
 #include "MeshWeb.h"
+#include <helpers/NetworkSetting.h>
+#include <helpers/WebConsoleControl.h>
 #include "HttpRequest.h"
 #include "WebSession.h"
 #include "WebLogin.h"
@@ -30,8 +32,8 @@
 
 namespace {
 HttpRequest request;
-WebSession session;
 WebLogin webLogin;
+NetworkSetting web("web");
 uint32_t opened, nextProbe, lastAccept;
 bool listening, active, otaActive;
 char headers[400];
@@ -57,11 +59,6 @@ bool randomBytes(uint8_t* bytes, size_t size) {
   return true;
 }
 
-const char* newSession(const char* key) {
-  uint8_t bytes[16];
-  return randomBytes(bytes, sizeof(bytes)) ? session.create(bytes, millis(), key) : nullptr;
-}
-
 bool networkReady() {
 #if defined(NRF52_PLATFORM)
   return Ethernet.localIP() != IPAddress() && Ethernet.linkStatus() != LinkOFF;
@@ -80,6 +77,23 @@ void closeClient() {
   sending = nullptr;
   payload = String();
   memset(request.data, 0, sizeof(request.data));
+}
+
+void stopListening() {
+  if (!listening) return;
+#ifdef NRF52_PLATFORM
+  // The W5100S library exposes its listener sockets but has no server.end().
+  for (uint8_t i = 0; i < MAX_SOCK_NUM; ++i) {
+    if (EthernetServer::server_port[i] != 80) continue;
+    EthernetClient socket(i);
+    socket.setConnectionTimeout(5);
+    socket.stop();
+    EthernetServer::server_port[i] = 0;
+  }
+#else
+  server.end();
+#endif
+  listening = false;
 }
 
 void respond(const char* status, const char* content, size_t size, const char* extra = "") {
@@ -126,8 +140,11 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
   const bool login = !strcmp(request.path, "/api/login");
   const bool challenge = !strcmp(request.path, "/api/challenge");
   const WebCredentials credentials = getCredentials();
-  if (!login && session.accepts(request.token) && !credentials.matches(session.loginKey())) session.clear();
-  if (!login && !challenge && !session.accepts(request.token)) {
+  if (!credentials.epoch && (login || challenge || *request.token)) {
+    json("503 Unavailable", "Waiting for the node clock. Sync its time and reload.");
+    return;
+  }
+  if (!login && !challenge && !WebSession::accepts(request.token, credentials)) {
     signInPrompt(credentials, false);
     return;
   }
@@ -137,7 +154,7 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
     return;
   }
   char matched[16] = {};
-  if ((login || challenge) && session.throttled(millis())) {
+  if ((login || challenge) && webLogin.throttled(millis())) {
     json("429 Too Many Requests", "Try again in 30 seconds");
     return;
   }
@@ -152,12 +169,11 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
   }
   if (login) {
     if (!webLogin.verify(millis(), in.as<JsonObjectConst>(), credentials, matched)) {
-      session.deny(millis());
+      webLogin.deny(millis());
       json("401 Unauthorized", "Incorrect credential or expired challenge");
       return;
     }
   } else if (!strcmp(request.path, "/api/logout")) {
-    session.clear();
     signInPrompt(credentials, true);
     return;
   }
@@ -167,42 +183,73 @@ void dispatch(GetWebCredentials getCredentials, WebApi api) {
     json("503 Unavailable", "Insufficient memory"); return;
   }
   serializeJson(out, payload);
-  char cookie[112] = {};
+  char cookie[WebSession::tokenLength + 90] = {};
   if (login) {
-    const char* token = newSession(matched);
-    if (!token) { json("503 Unavailable", "Random source unavailable"); return; }
-    snprintf(cookie, sizeof(cookie), "Set-Cookie: mesh_session=%s; Path=/api; HttpOnly; SameSite=Strict; Max-Age=3600\r\n", token);
+    WebSession::Token token;
+    if (!WebSession::issue(token, credentials, matched)) {
+      json("503 Unavailable", "Session signing unavailable");
+      return;
+    }
+    webLogin.allow();
+    snprintf(cookie, sizeof(cookie), "Set-Cookie: mesh_session=%s; Path=/api; HttpOnly; SameSite=Strict; Max-Age=%lu\r\n",
+             token, (unsigned long)WebSession::lifetime);
   }
   json("200 OK", nullptr, cookie);
 }
 }
 
+void meshWebLoadPreferences(KeyValueStore* prefs) { web.load(prefs); }
+
+bool meshWebCommand(const char* command, char* reply) {
+  if (!strcmp(command, "web")) {
+    const char* state = !web.enabled ? "off" : otaActive ? "on, port 80 reserved for OTA" :
+                        listening ? "on, listening on port 80" : "on, waiting for network or listener";
+    sprintf(reply, "Web console included, %s", state);
+  } else if (!strncmp(command, "set web ", 8)) {
+    const char* value = command + 8;
+    if (strcmp(value, "on") && strcmp(value, "off")) strcpy(reply, "Usage: set web on|off");
+    else if (!web.set(!strcmp(value, "on"))) strcpy(reply, "Error saving web setting");
+    else {
+      if (!web.enabled) stopListening();
+      nextProbe = millis();
+      sprintf(reply, "OK - web %s", value);
+    }
+  } else return false;
+  return true;
+}
+
 #ifdef ESP32
 void meshWebStartOTA() {
   otaActive = true;
-  if (listening) server.end();  // the accepted CLI request can still finish its reply
+  stopListening();  // the accepted CLI request can still finish its reply
 }
 #endif
 
 void serveMeshWeb(GetWebCredentials getCredentials, WebApi api) {
   const uint32_t now = millis();
-  session.expire(now);
-  webLogin.expire(now);
-  if (otaActive && !active) return;
-  if (!listening) {
-    if (int32_t(now - nextProbe) < 0) return;
+  if (!web.enabled || otaActive) {
+    if (!active) return;
+    if (!sending) { closeClient(); return; }
+  } else if (int32_t(now - nextProbe) >= 0) {
     nextProbe = now + 500;
-    if (!networkReady()) return;
-    server.begin();
-    if (!server) {
-#ifndef NRF52_PLATFORM
-      server.end();
-#endif
+    if (!networkReady()) {
+      stopListening();
+      if (active) closeClient();
       return;
     }
-    listening = true;
+    if (!listening) {
+      server.begin();
+      listening = bool(server);
+      if (!listening) {
+#ifndef NRF52_PLATFORM
+        server.end();
+#endif
+        return;
+      }
+    }
   }
   if (!active) {
+    if (!listening) return;
     if (now - lastAccept < 15) return;
     lastAccept = now;
 #ifdef NRF52_PLATFORM

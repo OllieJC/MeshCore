@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <helpers/NetworkSetting.h>
+#include <helpers/WebConsoleControl.h>
 #include "../../variants/olimex_esp32_poe/EthernetWatch.h"
 
 TEST(NetworkControl, RetriesStoppedDriverWithBackoffAndDoesNotCycleHealthyDriver) {
@@ -52,3 +53,12 @@ TEST(NetworkControl, SwitchPersistsAndFailedWriteLeavesItsStateIntact) {
   EXPECT_FALSE(restarted.set(true));
   EXPECT_FALSE(restarted.enabled);
 }
+
+#if !MESH_WEB
+TEST(NetworkControl, CompiledOutBuildReportsWebAndHasNoSwitch) {
+  char reply[80] = {};
+  EXPECT_TRUE(meshWebCommand("web", reply));
+  EXPECT_NE(strstr(reply, "not included"), nullptr);
+  EXPECT_FALSE(meshWebCommand("set web on", reply));
+}
+#endif

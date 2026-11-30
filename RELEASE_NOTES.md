@@ -1,5 +1,5 @@
-- Olimex Ethernet reports driver, link and DHCP status, supports restart and saved on/off settings, and retries failed starts.
-- Web-console sign-in now sends a single-use encrypted proof of the admin password or active Bluetooth PIN. The console still uses HTTP.
+- Olimex Ethernet reports driver, link and DHCP status, supports restart and saved on/off settings, and retries failed starts. The web console has independent CLI status and a saved on/off setting.
+- Web-console sign-in now sends a single-use encrypted proof of the admin password or active Bluetooth PIN. The console uses an 18-hour signed cookie that survives reboots once the node clock is set.
 - Wi-Fi and Ethernet builds include a browser console on port 80 with CLI access, radio settings, sensor readings and role-specific repeater or companion views. The sign-in form lists the credentials enabled on the node. [Network console guide](./docs/web-console.md).
 - Repeaters resume listening before packet logging and stay awake for delayed
   forwards and active transmissions. Olimex Ethernet builds also accept NTP

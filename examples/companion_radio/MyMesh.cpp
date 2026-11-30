@@ -1,3 +1,4 @@
+#include <helpers/WebConsoleControl.h>
 #include "MyMesh.h"
 
 #include <Arduino.h> // needed for PlatformIO
@@ -1033,6 +1034,7 @@ void MyMesh::begin() {
   radio_driver.setTxPower(_prefs.tx_power_dbm);
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
 
+  meshWebLoadPreferences(_prefs.getCustom());
   board.attachDynamicPrefs(_prefs.getCustom());
 
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
@@ -2130,7 +2132,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
   // hook for variant-specific CLI processing
-  if (board.handleCommand(command, sender_timestamp, reply)) {
+  if (meshWebCommand(command, reply) || board.handleCommand(command, sender_timestamp, reply)) {
     if (_prefs.isDirty()) { savePrefs(); }
     return true;
   }

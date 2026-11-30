@@ -3,6 +3,7 @@
 
 #if MESH_WEB
 #include <MeshWeb.h>
+#include "../simple_repeater/BuildEpoch.h"
 #include <helpers/CLIOutput.h>
 #include <helpers/ethernet/EthernetCLIInput.h>
 #ifdef WEB_COMPANION
@@ -19,7 +20,11 @@ WebCredentials credentials() {
 #if defined(ETHERNET_USE_ESP32_EMAC) && defined(WEB_REPEATER)
   if (!EthernetCLIInput::passwordConfigured(password)) password = nullptr;
 #endif
-  return {password, pin};
+  const uint32_t now = rtc_clock.getCurrentTime();
+  return {password, pin, now >= meshclock::buildEpoch() ? now : 0, [](uint8_t (&secret)[64]) {
+    static_assert(sizeof(secret) == PRV_KEY_SIZE, "Expected the node private key");
+    return the_mesh.self_id.writeTo(secret, sizeof(secret)) == sizeof(secret);
+  }};
 }
 
 void command(const char* line, char* reply) {

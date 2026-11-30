@@ -2,6 +2,7 @@
 #include "../../lib/MeshWeb/src/MeshWeb.h"
 #include "../../lib/MeshWeb/src/HttpRequest.h"
 #include "../../lib/MeshWeb/src/WebSession.h"
+#include <WebLogin.h>
 #include <string>
 
 static HttpRequest::Result feed(HttpRequest& req, const std::string& wire) {
@@ -13,15 +14,19 @@ static HttpRequest::Result feed(HttpRequest& req, const std::string& wire) {
   return result;
 }
 
+// Independent HMAC-SHA-512 vector for secret bytes 1..64 and the test password.
+static const char cookie[] = "1800000000.1800064800."
+  "DD38690339EFB7DF3C4C1F83B63A597849FA8D54A3C33FCD855879877FD60E98";
+
 TEST(WebConsole, DispatchesOnlyAfterTheCompleteJsonBody) {
   HttpRequest req;
-  EXPECT_EQ(feed(req, "POST /api HTTP/1.1\r\ncontent-type: application/json\r\n"
-                      "Content-Length: 2\r\nCookie: a=1; mesh_session=0123456789abcdef0123456789abcdef\r\n\r\n{"),
+  EXPECT_EQ(feed(req, std::string("POST /api HTTP/1.1\r\ncontent-type: application/json\r\n"
+                      "Content-Length: 2\r\nCookie: a=1; mesh_session=") + cookie + "\r\n\r\n{"),
             HttpRequest::Pending);
   EXPECT_EQ(req.feed('}'), HttpRequest::Ready);
   EXPECT_STREQ(req.path, "/api");
   EXPECT_STREQ(req.data, "{}");
-  EXPECT_STREQ(req.token, "0123456789abcdef0123456789abcdef");
+  EXPECT_STREQ(req.token, cookie);
   req.reset();
   EXPECT_EQ(feed(req, "GET / HTTP/1.1\r\n\r\n"), HttpRequest::Ready);
   EXPECT_STREQ(req.token, "");
@@ -44,20 +49,8 @@ TEST(WebConsole, RejectsUnsupportedBodiesAndAmbiguousFraming) {
 
 TEST(WebConsole, AcceptsOnlyTheWholeNamedCookie) {
   HttpRequest req;
-  EXPECT_EQ(feed(req, "GET / HTTP/1.1\r\nCookie: xmesh_session=0123456789abcdef0123456789abcdef; mesh_session=short\r\n\r\n"), HttpRequest::Ready);
+  EXPECT_EQ(feed(req, std::string("GET / HTTP/1.1\r\nCookie: xmesh_session=") + cookie + "; mesh_session=short\r\n\r\n"), HttpRequest::Ready);
   EXPECT_STREQ(req.token, "");
-}
-
-TEST(WebConsole, AcceptsEitherExistingCredentialIndependently) {
-  const WebCredentials both{"passphrase", 12345};
-  const WebCredentials passwordOnly{"passphrase", 0};
-  const WebCredentials unconfigured{"", 0};
-  EXPECT_TRUE(both.matches("passphrase"));
-  EXPECT_TRUE(both.matches("012345"));
-  EXPECT_FALSE(both.matches("12345"));
-  EXPECT_FALSE(unconfigured.matches("000000"));
-  EXPECT_FALSE(unconfigured.matches(""));
-  EXPECT_FALSE(passwordOnly.matches("123456"));
 }
 
 TEST(WebConsole, SignInPromptOnlyAdvertisesAnActiveBluetoothPin) {
@@ -68,39 +61,82 @@ TEST(WebConsole, SignInPromptOnlyAdvertisesAnActiveBluetoothPin) {
     EXPECT_EQ(prompt.size(), 1u);
     ASSERT_TRUE(prompt["bluetoothPinLogin"].is<bool>());
     EXPECT_EQ(prompt["bluetoothPinLogin"].as<bool>(), pin != 0);
-    EXPECT_EQ(prompt["bluetoothPinLogin"].as<bool>(), credentials.matches("012345"));
+    char formatted[16];
+    EXPECT_EQ(credentials.formatPin(formatted), pin != 0);
+    if (pin) EXPECT_STREQ(formatted, "012345");
   }
 }
 
-TEST(WebConsole, RotatesExpiresAndRevokesTheSessionAcrossMillisRollover) {
-  WebSession session;
-  uint8_t bytes[16] = {};
-  uint32_t now = UINT32_MAX - 3000;
-  EXPECT_FALSE(session.accepts(""));
-  std::string first = session.create(bytes, now, "secret");
-  EXPECT_TRUE(session.accepts(first.c_str()));
-  ++bytes[1];
-  std::string second = session.create(bytes, now, "secret");
-  EXPECT_FALSE(session.accepts(first.c_str()));
-  session.expire(now + 3599999);
-  EXPECT_TRUE(session.accepts(second.c_str()));
-  session.expire(now + 3600000);
-  EXPECT_FALSE(session.accepts(second.c_str()));
-  session.create(bytes, now, "secret");
-  EXPECT_STREQ(session.loginKey(), "secret");
-  session.clear();
-  EXPECT_STREQ(session.loginKey(), "");
-  EXPECT_FALSE(session.accepts(second.c_str()));
+static WebCredentials node() {
+  return {"secret", 12345, 1800000000, [](uint8_t (&secret)[64]) {
+    for (size_t i = 0; i < sizeof(secret); ++i) secret[i] = i + 1;
+    return true;
+  }};
+}
+
+TEST(WebConsole, AcceptsSignedCookieAfterRestartUntilExactAbsoluteExpiry) {
+  auto running = node();
+  WebSession::Token token;
+  ASSERT_TRUE(WebSession::issue(token, running, running.password));
+  EXPECT_STREQ(token, cookie);
+  auto restarted = node();
+  EXPECT_TRUE(WebSession::accepts(token, restarted));
+  --restarted.epoch;
+  EXPECT_FALSE(WebSession::accepts(token, restarted));
+  restarted.epoch += WebSession::lifetime;
+  WebSession::Token second;
+  ASSERT_TRUE(WebSession::issue(second, restarted, restarted.password));
+  EXPECT_TRUE(WebSession::accepts(token, restarted));
+  ++restarted.epoch;
+  EXPECT_FALSE(WebSession::accepts(token, restarted));
+  EXPECT_TRUE(WebSession::accepts(second, restarted));
+}
+
+TEST(WebConsole, RejectsEditedTimesSignatureWrongNodeAndUnusableClock) {
+  auto credentials = node();
+  for (size_t offset : {0, 10, 15, 21, 22, 85}) {
+    std::string edited = cookie;
+    edited[offset] ^= 1;
+    EXPECT_FALSE(WebSession::accepts(edited.c_str(), credentials));
+  }
+  // Move both timestamps together so the lifetime and current-time checks still pass.
+  credentials.epoch += 20;
+  auto shifted = std::string("1800000010.1800064810.") + (cookie + 22);
+  EXPECT_FALSE(WebSession::accepts(shifted.c_str(), credentials));
+  EXPECT_FALSE(WebSession::accepts("0123456789abcdef0123456789abcdef", credentials));
+  credentials.readSecret = [](uint8_t (&out)[64]) { memset(out, 1, sizeof(out)); return true; };
+  EXPECT_FALSE(WebSession::accepts(cookie, credentials));
+  credentials = node();
+  WebSession::Token token;
+  for (uint32_t invalid : {0u, UINT32_MAX}) {
+    credentials.epoch = invalid;
+    EXPECT_FALSE(WebSession::issue(token, credentials, credentials.password));
+    EXPECT_FALSE(WebSession::accepts(cookie, credentials));
+  }
+  credentials = node();
+  credentials.readSecret = nullptr;
+  EXPECT_FALSE(WebSession::issue(token, credentials, credentials.password));
+  EXPECT_FALSE(WebSession::accepts(cookie, credentials));
+}
+
+TEST(WebConsole, CredentialChangeInvalidatesOnlyItsOwnCookies) {
+  auto credentials = node();
+  WebSession::Token pin;
+  ASSERT_TRUE(WebSession::issue(pin, credentials, "012345"));
+  credentials.password = "changed";
+  EXPECT_TRUE(WebSession::accepts(pin, credentials));
+  EXPECT_FALSE(WebSession::accepts(cookie, credentials));
+  credentials.bluetoothPin = 0;
+  EXPECT_FALSE(WebSession::accepts(pin, credentials));
 }
 
 TEST(WebConsole, LimitsRepeatedFailedLogins) {
-  WebSession session;
-  for (int i = 0; i < 5; ++i) session.deny(10);
-  EXPECT_TRUE(session.throttled(30009));
-  EXPECT_FALSE(session.throttled(30010));
-  uint8_t bytes[16] = {};
-  session.create(bytes, 30010, "secret");
-  EXPECT_FALSE(session.throttled(30011));
+  WebLogin login;
+  for (int i = 0; i < 5; ++i) login.deny(10);
+  EXPECT_TRUE(login.throttled(30009));
+  EXPECT_FALSE(login.throttled(30010));
+  login.allow();
+  EXPECT_FALSE(login.throttled(11));
 }
 
 int main(int argc, char** argv) {

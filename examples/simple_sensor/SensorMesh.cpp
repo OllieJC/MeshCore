@@ -1,3 +1,4 @@
+#include <helpers/WebConsoleControl.h>
 #include <helpers/CLIOutput.h>
 #include "SensorMesh.h"
 #include <helpers/RoutingPolicy.h>
@@ -851,6 +852,7 @@ void SensorMesh::begin(FILESYSTEM* fs) {
   radio_driver.setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
   radio_driver.setTxPower(_prefs.tx_power_dbm);
 
+  meshWebLoadPreferences(_prefs.getCustom());
   board.attachDynamicPrefs(_prefs.getCustom());
 
   updateAdvertTimer();

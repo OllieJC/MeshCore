@@ -1,3 +1,4 @@
+#include <helpers/WebConsoleControl.h>
 #include <Arduino.h>
 #include "CommonCLI.h"
 #include "PowerProfile.h"
@@ -188,7 +189,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       return;
     }
     // hook for variant-specific CLI processing
-    if (_board->handleCommand(command, sender_timestamp, reply)) {
+    if (meshWebCommand(command, reply) || _board->handleCommand(command, sender_timestamp, reply)) {
       if (_prefs->isDirty()) { savePrefs(); }
       return;
     }
