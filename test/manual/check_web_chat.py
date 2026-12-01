@@ -116,6 +116,12 @@ def exercise(page, origin, radio, shots):
     assert abs(left["height"] - right["height"]) <= 1
     for mode in ("dark", "light"):
         page.emulate_media(color_scheme=mode)
+        current = channels.locator(".threadChoice[aria-current=true]")
+        other_thread = channels.locator(".threadChoice").filter(has_text="Public")
+        other_thread.hover()
+        for prop in ("background-color", "box-shadow"):
+            expect(other_thread).to_have_css(prop, current.evaluate("(el, prop) => getComputedStyle(el).getPropertyValue(prop)", prop))
+        page.mouse.move(0, 0)
         own = log.locator(".mine")
         other = log.locator(".bubble").first
         assert own.bounding_box()["x"] > other.bounding_box()["x"]

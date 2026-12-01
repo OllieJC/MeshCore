@@ -43,7 +43,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 .chatHead{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .chatHead h2{margin:0;overflow-wrap:anywhere}#chatBack{display:none}
 #chatList{overflow:auto}#channels{margin-top:12px;min-height:3em;overflow:auto}.threadChoice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;padding:9px 8px;border:0;border-top:1px solid var(--line)}.threadChoice strong,.threadChoice small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.threadChoice small{grid-column:1/-1;font-weight:400}.threadChoice[aria-current=true]{background:var(--wash);box-shadow:inset 3px 0 var(--ink)}
+.threadChoice small{grid-column:1/-1;font-weight:400}.threadChoice[aria-current=true],.threadChoice:hover{background:var(--wash);box-shadow:inset 3px 0 var(--ink)}
 #messages{flex:1;min-height:0;overflow:auto;padding:14px 0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;overflow-anchor:none}
 .bubble{max-width:86%;padding:7px 11px;background:var(--wash);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
 .bubble.mine{align-self:flex-end;background:light-dark(#e2effb,#19344c)}.bubble p{white-space:pre-wrap}.bubble time{font-size:11px}.bubble strong{display:block;font-size:13px}
