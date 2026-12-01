@@ -2,10 +2,12 @@
 
 #include "../simple_repeater/KeyedChannel.h"
 #include "WebMessages.h"
+#include "WebTelemetry.h"
 #include "ContactFilter.h"
 
 namespace nodeweb {
 WebMessages messages;
+WebTelemetry webTelemetry;
 
 const char* joinChannel(JsonObjectConst in) {
   JsonString name = in["name"].as<JsonString>();
@@ -75,6 +77,7 @@ const char* contactCardApi(JsonObjectConst in, JsonDocument& out) {
         cliDecodeHex(id.c_str(), id.size(), key, sizeof(key)) != sizeof(key)) return "Invalid contact key";
     ContactInfo* contact = the_mesh.lookupContactByPubKey(key, sizeof(key));
     if (!contact || contact->type == ADV_TYPE_NONE) return change ? "Contact is no longer stored" : nullptr;
+    if (in["action"] == "telemetry") return webTelemetry.request(the_mesh, *contact, in, out);
     if (change) {
       if (in["action"] == "delete") {
         if (!the_mesh.deleteContactByKey(key)) return "Could not delete contact";

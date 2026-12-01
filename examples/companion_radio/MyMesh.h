@@ -126,6 +126,9 @@ public:
   void enterCLIRescue();
   bool deleteContactByKey(const uint8_t* pub_key);
 #if MESH_WEB
+  bool requestWebTelemetry(const ContactInfo& peer, uint32_t& tag, uint32_t& timeout) {
+    return sendRequest(peer, REQ_TYPE_GET_TELEMETRY_DATA, tag, timeout) != MSG_SEND_FAILED;
+  }
   void setContactFavourite(ContactInfo& contact, bool favourite);
 #endif
   void saveChannels() { _store->saveChannels(this); }
@@ -152,6 +155,8 @@ protected:
   void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0) override;
 
 #if MESH_WEB
+  const mesh::Packet* receivingPacket = nullptr;
+  mesh::DispatcherAction onRecvPacket(mesh::Packet* pkt) override;
   void logRx(mesh::Packet* pkt, int len, float score) override;
 #endif
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;

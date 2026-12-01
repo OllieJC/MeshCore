@@ -63,6 +63,7 @@ def install_fixtures(page):
       window.fetch=async(url,options)=>{
         let data;
         if (url==='/api/state') data={role:'companion',name:'Map test',tx:1};
+        else if (url==='/api/advert') data={mode:JSON.parse(options.body).mode};
         else if (url==='/api/contact') {
           const {id,action,favourite}=JSON.parse(options.body);
           const contact=contacts.find(p=>p.id===id);
@@ -91,8 +92,14 @@ def map_frame(page):
 
 def check_radio_layout(page):
     page.get_by_role("button", name="Overview", exact=True).click()
-    group = page.get_by_role("group", name="Advertise node to mesh")
+    # Content blockers apply EasyList's .adverts rule even on a local console.
+    page.add_style_tag(content=".adverts { display: none !important }")
+    radio = page.locator("#overview article").filter(has=page.get_by_role("heading",name="Radio",exact=True))
+    group = radio.get_by_role("group", name="Advertise node to mesh")
     group.wait_for()
+    for mode in ("zerohop", "flood"):
+        group.get_by_role("button",name="Advert "+mode).click()
+        expect(page.locator("#notice")).to_have_text(mode.capitalize()+" advert queued.")
     for width in (390, 820):
         page.set_viewport_size({"width": width, "height": 800})
         tx = page.locator("#tx").bounding_box()

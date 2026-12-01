@@ -8,6 +8,7 @@
 #include <Mesh.h>
 #if MESH_WEB
 #include "../network_console/WebMessages.h"
+#include "../network_console/WebTelemetry.h"
 #include "AdminPassword.h"
 extern MultiSerialInterface interface_manager;
 
@@ -708,9 +709,23 @@ uint8_t MyMesh::onContactRequest(const ContactInfo &contact, uint32_t sender_tim
   return 0; // unknown
 }
 
+#if MESH_WEB
+mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+  // Both ordinary replies and replies inside a returned path reach onContactResponse().
+  receivingPacket = pkt;
+  const auto action = BaseChatMesh::onRecvPacket(pkt);
+  receivingPacket = nullptr;
+  return action;
+}
+#endif
+
 void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, uint8_t len) {
+  if (len < 4) return;
   uint32_t tag;
   memcpy(&tag, data, 4);
+#if MESH_WEB
+  if (receivingPacket && nodeweb::webTelemetry.receive(contact, tag, *receivingPacket, data + 4, len - 4)) return;
+#endif
 
   if (pending_login && memcmp(&pending_login, contact.id.pub_key, 4) == 0) { // check for login response
     // yes, is response to pending sendLogin()

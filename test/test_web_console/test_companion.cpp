@@ -13,6 +13,11 @@ static struct {
   bool duplicate = false, removed = false;
   int contactWrites = 0;
   int writes = 0, transmissions = 0;
+  bool requestWebTelemetry(const ContactInfo&, uint32_t& tag, uint32_t& timeout) {
+    tag = 100 + ++transmissions;
+    timeout = 3000;
+    return true;
+  }
   const char* getNodeName() const { return "Console"; }
   bool getChannel(int i, ChannelDetails& ch) const {
     if (i < 0 || i >= 2) return false;
@@ -304,4 +309,110 @@ TEST_F(WebCompanion, CountsOverheardRelaysBeforeDeduplicationAndPreservesHash) {
   in["heardRevision"] = out["heardRevision"].as<unsigned>(); in["bootId"] = 123;
   ASSERT_EQ(post("/api/messages"), nullptr);
   EXPECT_TRUE(out["heard"].isNull());
+}
+
+TEST_F(WebCompanion, FetchesTelemetryOnceAndOnlyCollectsTheMatchingPeerAndTag) {
+  auto& peer = the_mesh.peer;
+  peer.type = ADV_TYPE_REPEATER;
+  in["id"] = std::string(64,'0'); in["action"] = "telemetry";
+  g_mock_millis = UINT32_MAX - 1000; // The request crosses millis() rollover.
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  const uint32_t tag = out["tag"];
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  in["tag"] = tag;
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  EXPECT_TRUE(out["sensors"].isNull());
+  EXPECT_EQ(the_mesh.transmissions, 1);
+
+  const uint8_t frame[] = {0x06,0x40,0x4e,0xfe,0xa5,0xd5,
+                           0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+  mesh::Packet packet;
+  ASSERT_TRUE(packet.readFrom(frame,sizeof(frame)));
+  const uint8_t lpp[] = {1,116,1,144, 2,116,0,0, 0,0,0,0};
+  ContactInfo other = peer; other.id.pub_key[PUB_KEY_SIZE-1] = 1;
+  EXPECT_FALSE(nodeweb::webTelemetry.receive(other,tag,packet,lpp,sizeof(lpp)));
+  EXPECT_FALSE(nodeweb::webTelemetry.receive(peer,tag+1,packet,lpp,sizeof(lpp)));
+  g_mock_millis += 2000;
+  ASSERT_TRUE(nodeweb::webTelemetry.receive(peer,tag,packet,lpp,sizeof(lpp)));
+  g_mock_millis += 4000; // Received on time, collected later.
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  ASSERT_EQ(out["sensors"].size(), 2u);
+  EXPECT_EQ(out["sensors"][0], 4);
+  EXPECT_EQ(out["sensors"][1], 4); // Keep the zero reading, omit padding.
+  EXPECT_STREQ(out["packet"], "06404EFEA5D5000102030405060708090A0B0C0D0E0F");
+  EXPECT_TRUE(out["undecoded"].isNull());
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  EXPECT_EQ(the_mesh.transmissions, 1);
+
+  in.remove("tag");
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  const uint32_t fresh = out["tag"];
+  EXPECT_NE(fresh, tag);
+  in["tag"] = tag;
+  EXPECT_NE(post("/api/contact"), nullptr);
+  in["tag"] = fresh;
+  ASSERT_TRUE(nodeweb::webTelemetry.receive(peer,fresh,packet,lpp,3));
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  EXPECT_EQ(out["sensors"].size(), 0u);
+  EXPECT_STREQ(out["undecoded"], "017401");
+  EXPECT_STREQ(out["packet"], "06404EFEA5D5000102030405060708090A0B0C0D0E0F");
+  in.remove("tag");
+  ASSERT_EQ(post("/api/contact"), nullptr);
+  const uint32_t late = out["tag"];
+  g_mock_millis += 3001;
+  EXPECT_FALSE(nodeweb::webTelemetry.receive(peer,late,packet,lpp,sizeof(lpp)));
+  in["tag"] = late;
+  EXPECT_STREQ(post("/api/contact"), "Telemetry request timed out");
+}
+
+TEST_F(WebCompanion, PreservesGenericExtensionValuesBetweenStandardReadingsAndKeepsTheReadablePrefix) {
+  nodeweb::WebTelemetry telemetry;
+  auto& peer = the_mesh.peer;
+  // Voltage, three unsigned big-endian PM values, temperature, then an unknown type.
+  const uint8_t lpp[] = {1,116,0,0, 7,0xe4,0,0,1,2,0xff,0xfe, 1,103,1,194, 9,0xe7,1,2};
+  // Path response with transport codes, a two-byte hop and the original encrypted payload.
+  const uint8_t routed[] = {0x20,0x11,0x22,0x33,0x44,0x41,0xab,0xcd,0x4e,0xfe,0xa5,0xd5,
+                            0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+  mesh::Packet packet;
+  ASSERT_TRUE(packet.readFrom(routed,sizeof(routed)));
+  auto read = [&](const uint8_t* data, uint8_t size) {
+    in.clear(); out.clear();
+    ASSERT_EQ(telemetry.request(the_mesh,peer,in.as<JsonObjectConst>(),out), nullptr);
+    const uint32_t tag = out["tag"];
+    ASSERT_TRUE(telemetry.receive(peer,tag,packet,data,size));
+    in["tag"] = tag; out.clear();
+    ASSERT_EQ(telemetry.request(the_mesh,peer,in.as<JsonObjectConst>(),out), nullptr);
+  };
+
+  read(lpp,16);
+  auto rows = out["sensors"].as<JsonArray>();
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(rows[0], 4);
+  EXPECT_EQ(rows[1]["channel"], 7);
+  EXPECT_EQ(rows[1]["type"], 228);
+  EXPECT_STREQ(rows[1]["name"], "generic");
+  ASSERT_TRUE(rows[1]["value"].is<JsonArray>());
+  ASSERT_EQ(rows[1]["value"].size(), 3u);
+  EXPECT_EQ(rows[1]["value"][0], 0);
+  EXPECT_EQ(rows[1]["value"][1], 258);
+  EXPECT_EQ(rows[1]["value"][2], 65534);
+  EXPECT_EQ(rows[2], 4);
+  EXPECT_TRUE(out["undecoded"].isNull());
+
+  read(lpp,sizeof(lpp));
+  EXPECT_EQ(out["sensors"].size(), 3u);
+  EXPECT_STREQ(out["undecoded"], "09E70102");
+  read(lpp,11); // Incomplete PM record after a valid zero-voltage reading.
+  EXPECT_EQ(out["sensors"].size(), 1u);
+  EXPECT_STREQ(out["undecoded"], "07E400000102FF");
+
+  const uint8_t unknown[] = {9,0xe7,1,103,0,0};
+  read(unknown,sizeof(unknown));
+  EXPECT_EQ(out["sensors"].size(), 0u); // Never guess at a boundary inside unknown data.
+  EXPECT_STREQ(out["undecoded"], "09E701670000");
+  EXPECT_STREQ(out["packet"], "201122334441ABCD4EFEA5D5000102030405060708090A0B0C0D0E0F");
+  read(unknown,0); // A matched reply with no LPP data still carries a frame.
+  EXPECT_EQ(out["sensors"].size(), 0u);
+  EXPECT_TRUE(out["undecoded"].isNull());
+  EXPECT_STREQ(out["packet"], "201122334441ABCD4EFEA5D5000102030405060708090A0B0C0D0E0F");
 }
