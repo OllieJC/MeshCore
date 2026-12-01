@@ -30,8 +30,12 @@ target = folder / "ConsoleTarget.h"
 target_text = f'#define MESH_WEB_TARGET "{env.subst("$PIOENV")}"\n'
 if not target.exists() or target.read_text() != target_text:
     target.write_text(target_text)
+tls_marker = b"<!-- tls-settings -->"
+tls_form = (source.parent / "tls-settings.html").read_bytes()
 content = (f'static const char consoleLogoPath[] = "{logo_path}";\n'
-           + compressed_array("consoleLogo", logo) + compressed_array("consolePage", html))
+           + compressed_array("consoleLogo", logo) + "#if MESH_WEB_TLS\n"
+           + compressed_array("consolePage", html.replace(tls_marker, tls_form)) + "#else\n"
+           + compressed_array("consolePage", html.replace(tls_marker, b"")) + "#endif\n")
 if not header.exists() or header.read_text() != content:
     header.write_text(content)
 env.Append(CPPPATH=[str(folder), env.subst("$PROJECT_SRC_DIR")])

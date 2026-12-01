@@ -1,6 +1,9 @@
 #pragma once
 
 #include "WebSession.h"
+#if MESH_WEB_TLS
+#include "WebTls.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -65,6 +68,9 @@ struct HttpRequest {
       if (!length && !strcmp(path, "/api/login")) return Ready;
       if (!hasLength || !length) return Invalid;
       if (!strcmp(path, "/api/firmware/upload")) return binary && digest[0] ? Upload : Invalid;
+#if MESH_WEB_TLS
+      if (!strcmp(path, WebTls::endpoint)) return binary && length <= WebTls::maxPem ? Upload : Invalid;
+#endif
       if (!json || length > maxBody) return Invalid;
       body = true;
     } else {
@@ -76,7 +82,7 @@ struct HttpRequest {
         if (hasLength || !*value || strspn(value, "0123456789") != strlen(value)) return Invalid;
         hasLength = true;
         length = strtoul(value, nullptr, 10);
-        if (length > maxBody && strcmp(path, "/api/firmware/upload")) return Invalid;
+        // Each endpoint checks its body limit once all headers are available.
       } else if (!strcasecmp(data, "Transfer-Encoding")) return Invalid;
       else if (!strcasecmp(data, "Content-Type")) {
         if (json || binary) return Invalid;

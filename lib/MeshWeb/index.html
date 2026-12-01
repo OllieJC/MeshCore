@@ -89,7 +89,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <article id="wifiSettings" hidden><h2>Wi-Fi</h2><form id="wifiPrefs" class="stack"><label>SSID<input id="ssid" maxlength="32" required autocomplete="off"></label>
 <label>New Wi-Fi password<input id="wifiKey" type="password" autocomplete="new-password" maxlength="63" minlength="8"><span class="hint">Leave blank to keep the saved password.</span></label><label class="check"><input id="openWifi" type="checkbox">Use an open network</label>
 <label>Idle timeout (minutes)<input id="idleMin" type="number" min="0" max="65535" step="1" required><span class="hint">0 keeps Wi-Fi on.</span></label>
-<label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article></div></section>
+<label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article><!-- tls-settings --></div></section>
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
 <section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
 <article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
@@ -215,7 +215,7 @@ systemDark.addEventListener('change',updateMapStyle);
 function syncSettingsVisibility() {
   const companion = state?.role === 'companion';
   tabs.find(b=>b.dataset.tab==='map').hidden = !companion || mapPrefs.enabled === false;
-  el('noSettings').hidden = companion || state?.wifiSettings === true;
+  el('noSettings').hidden = companion || state?.wifiSettings === true || !!el('tlsPrefs');
   el('mapSettings').hidden = !companion;
   el('wifiSettings').hidden = !state?.wifiSettings;
 }
@@ -239,7 +239,7 @@ function signedOut(options) {
   state = null; offset = 0; contactPages.clear(); clearChatSession();
   recentCommands = []; recallDepth = 0; commandDraft = '';
   listFilters.reset(); mapFilters.reset();
-  closeMap(); el('wifiPrefs').reset();
+  closeMap(); el('wifiPrefs').reset(); el('tlsPrefs')?.reset();
   el('app').hidden = el('logout').hidden = true;
   el('gate').hidden = false;
   for (const id of ['history','people','sensors','stats','name','board','filter']) el(id).replaceChildren();
@@ -250,7 +250,7 @@ function signedOut(options) {
 }
 async function api(path, data = {}, signal, headers = {}) {
   const epoch = sessionEpoch;
-  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(data), signal});
+  const response = await fetch('/api' + path, {method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:data instanceof Blob ? data : JSON.stringify(data), signal});
   const result = await response.json();
   if (epoch !== sessionEpoch) throw Error('Session changed');
   if (response.status === 401 && path !== '/login') signedOut(result);

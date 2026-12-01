@@ -1,6 +1,6 @@
 # Network console
 
-Open `http://<node-ip>/` from the same LAN. The node serves the console on port 80. Opening the optional companion map also loads MapLibre GL JS and map tiles in your browser. The theme follows the browser until you select Light or Dark. The browser hashes the admin password or PIN locally with a fresh random salt. Over plain HTTP, anyone who captures the hash can reuse it for sign-in or firmware uploads until that credential changes. A captured PIN hash also permits offline guessing. HTTP exposes session cookies, commands and replies, so use a trusted LAN. Password changes from the Terminal travel over HTTP. USB provides a local setup option.
+Open `http://<node-ip>/` from the same LAN for a default build, or `https://<node-ip>/` for an HTTPS build. Opening the optional companion map also loads MapLibre GL JS and map tiles in your browser. The theme follows the browser until you select Light or Dark. The browser hashes the admin password or PIN locally with a fresh random salt. Over plain HTTP, anyone who captures the hash can reuse it for sign-in or firmware uploads until that credential changes. A captured PIN hash also permits offline guessing. HTTP exposes session cookies, commands and replies, so use a trusted LAN. Password changes from the Terminal travel over HTTP. USB provides a local setup option.
 
 Enter the node's admin password or, on a Bluetooth companion, its current six-digit pairing PIN. The sign-in form offers the Bluetooth PIN only when the node accepts one. A display-generated PIN works. Each successful sign-in sets an HTTP-only, same-site cookie for exactly 18 hours. Activity never extends it. Browsers can stay signed in independently across node reboots. The node needs the correct UTC time to check expiry. After a cold start, let the Olimex sync over NTP or set its clock over USB, then reload the page.
 
@@ -31,9 +31,24 @@ An idle timeout of `0` keeps Wi-Fi on. The M5 defaults to five minutes since the
 
 The authenticated `POST /api/contacts` accepts optional JSON fields `type` (1 user, 2 repeater, 3 room server, 4 sensor), `gps` and `favourite` (booleans), and `offset`. The response includes the unfiltered stored contact count in `total`, up to 16 matches with their favourite flags, decimal-degree `lat` and `lon` when known, and a `next` cursor. Pass that cursor with the same filters until it is `-1`. A stored pair of zeroes represents an unknown location.
 
-Run `web` in the CLI to check build support and see whether the console is off, waiting, listening on port 80, or suspended for OTA. On builds that include the console, `set web off` and `set web on` persist across boots. Turning off the web listener leaves the other management interfaces available. Use USB or another management connection to enable it again.
+Run `web` in the CLI to check build support and see whether the console is off, waiting, listening on its configured port, or suspended for OTA. On builds that include the console, `set web off` and `set web on` persist across boots. Turning off the web listener leaves the other management interfaces available. Use USB or another management connection to enable it again.
 
 The existing binary companion and Ethernet CLI ports keep serving their clients. On ESP32 builds with Wi-Fi OTA, `start ota` hands port 80 to the existing update server until reboot. Follow the update URL in the CLI reply. Set `-D MESH_WEB=0` to omit the console from a network build.
+
+## Optional HTTPS on ESP32
+
+Build the Olimex repeater with TLS 1.2 using the same OTA target.
+
+```bash
+FIRMWARE_VERSION=olimex-https1 PLATFORMIO_BUILD_FLAGS=-DMESH_WEB_TLS=1 \
+  bash build.sh build-firmware Olimex_ESP32_PoE_SX1262_repeater
+```
+
+The console and its authenticated firmware uploader listen on port 443. If you install this image from the HTTP console, open `https://<node-ip>/` after the reboot. The default build still uses HTTP. The flag controls the web console only. The separate Ethernet CLI retains its existing transport.
+
+On the first HTTPS connection, the node generates a random ECDSA P-256 key and a self-signed certificate for the IP address you reached. The pair persists in ESP32 NVS across reboots and normal OTA updates. Before signing in for the first time, compare the SHA-256 fingerprint in the browser's certificate viewer with `web fingerprint` over USB. The generated certificate keeps its original IP if DHCP assigns a different one.
+
+To use a certificate from your own CA, open **Settings → HTTPS certificate**. Select a PEM certificate for the hostname or IP you will use and its matching unencrypted EC or RSA private key. A chain starts with the server certificate, followed by its intermediates. The combined upload limit is 8 KiB including the separator. The node validates and saves the pair before switching certificates on the next connection. Clients must trust the issuing CA. On the standard Olimex partition layout the private key is stored in flash without encryption.
 
 ## Firmware
 

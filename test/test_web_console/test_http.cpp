@@ -47,6 +47,28 @@ TEST(WebConsole, RejectsUnsupportedBodiesAndAmbiguousFraming) {
   EXPECT_EQ(feed(req, "GET / HTTP/1.1\r\nX-Too-Long: "+std::string(650,'x')), HttpRequest::Invalid);
 }
 
+TEST(WebConsole, CertificateImportRequiresTlsAndBoundedBinaryFraming) {
+  HttpRequest req;
+  const std::string headers = "POST /api/tls/certificate HTTP/1.1\r\nContent-Type: application/octet-stream\r\nContent-Length: ";
+#if MESH_WEB_TLS
+  EXPECT_EQ(feed(req, headers + "8192\r\n\r\n"), HttpRequest::Upload);
+  EXPECT_EQ(req.used, 0u);
+#else
+  EXPECT_EQ(feed(req, headers + "8192\r\n\r\n"), HttpRequest::Invalid);
+#endif
+  req.reset();
+  EXPECT_EQ(feed(req, headers + "8193\r\n\r\n"), HttpRequest::Invalid);
+  req.reset();
+  EXPECT_EQ(feed(req, headers + "0\r\n\r\n"), HttpRequest::Invalid);
+  req.reset();
+  EXPECT_EQ(feed(req, headers + "1024\r\nX-Password-Hash: fixture\r\n\r\n"), HttpRequest::Invalid);
+#if MESH_WEB_TLS
+  req.reset();
+  EXPECT_EQ(feed(req, "POST /api/tls/certificate HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"),
+            HttpRequest::Invalid);
+#endif
+}
+
 TEST(WebConsole, AcceptsOnlyTheWholeNamedCookie) {
   HttpRequest req;
   EXPECT_EQ(feed(req, std::string("GET / HTTP/1.1\r\nCookie: xmesh_session=") + cookie + "; mesh_session=short\r\n\r\n"), HttpRequest::Ready);

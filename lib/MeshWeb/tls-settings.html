@@ -1,0 +1,15 @@
+<article><h2>HTTPS certificate</h2><form id="tlsPrefs" class="stack">
+<label>Certificate or chain (PEM)<input name="cert" type="file" required></label>
+<label>Unencrypted private key (PEM)<input name="key" type="file" required></label>
+<span class="hint">For a chain, put the server certificate first. Both files together must fit in 8 KiB.</span>
+<button>Install certificate</button></form></article>
+<script>
+document.addEventListener('DOMContentLoaded', () => form('tlsPrefs', async () => {
+  const fields = el('tlsPrefs').elements;
+  const pem = new Blob([fields.cert.files[0], '\n', fields.key.files[0]], {type:'application/octet-stream'});
+  if (pem.size > 8192) throw Error('Certificate and key exceed 8 KiB');
+  await api('/tls/certificate', pem, undefined, {'Content-Type':pem.type});
+  el('tlsPrefs').reset();
+  el('notice').textContent = 'Certificate installed. New connections use it immediately.';
+}));
+</script>
