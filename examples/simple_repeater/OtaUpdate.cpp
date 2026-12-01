@@ -252,7 +252,7 @@ static void otaLog(const char* line) {
 
 // --------------------------------------------------------------- session
 
-OtaUpdate::OtaUpdate() = default;
+OtaUpdate::OtaUpdate(uint8_t probeAttempts) : _health_max_attempts(probeAttempts ? probeAttempts : 1) {}
 OtaUpdate::~OtaUpdate() { resetSession(); }
 void OtaUpdate::begin(FILESYSTEM* fs, BatteryGate* gate, mesh::MainBoard* board, const char* firmware_version, mesh::RNG* rng) {
   _fs = fs;
@@ -279,34 +279,28 @@ bool OtaUpdate::adoptPendVerdict() {
   return true;
 }
 
-void OtaUpdate::loop() {
-  if (_health_checked) {
-    // wrap-safe deadline test: passed once elapsed millis lands in the positive u32 half
-    if (_health_pending && (uint32_t)(millis() - _health_deadline) < 0x80000000u) {
-      rollbackToPrevious("radio transmit check timed out");
-    }
-    return;
-  }
-  _health_checked = true;
-  if (!_health_pending) {
-#if OLIMEX_OTA_TX_TRACE
-    // Repeat the ordinary probe after a manual reboot without arming rollback.
-    if (_rng) _rng->random((uint8_t*)&_health_nonce, sizeof(_health_nonce));
-    const bool queued = sendHealthProbe();
-    Serial.printf("OTA TX manual boot control queued=%u\n", unsigned(queued));
-#endif
-    return;
-  }
-
-  if (sendHealthProbe()) {
-    _health_sent = true;
-    _health_deadline = millis() + OTA_HEALTH_PROBE_DELAY_MS + kHealthTimeoutMs;
-  } else {
-    rollbackToPrevious("could not queue the radio test packet");
-  }
+bool OtaUpdate::healthDeadlinePassed() const {
+  return (uint32_t)(millis() - _health_deadline) < 0x80000000u;
 }
 
-void OtaUpdate::onTxResult(const mesh::Packet* pkt, bool ok) {
+void OtaUpdate::loop() {
+  if (!_health_pending) return;
+  if (_health_attempt && healthDeadlinePassed()) {
+    rollbackToPrevious("radio transmit check timed out");
+    return;
+  }
+  if (_health_sent) return;
+
+  // Queue from the loop so the dispatcher has released the previous packet.
+  if (_health_attempt == 0) {
+    _health_deadline = millis() + OTA_HEALTH_PROBE_DELAY_MS + kHealthTimeoutMs;
+  }
+  ++_health_attempt;
+  _health_sent = sendHealthProbe(_health_attempt == 1 ? OTA_HEALTH_PROBE_DELAY_MS : kProbeRetryDelayMs);
+  if (!_health_sent) rollbackToPrevious("could not queue the radio test packet");
+}
+
+void OtaUpdate::onTxResult(const mesh::Packet* pkt, TxResult result) {
   if (!_health_pending || !_health_sent) return;
   if (pkt == nullptr || pkt->payload_len != OTA_HEALTH_LEN) return;
   if (pkt->payload[0] != OTA_MAGIC0 || pkt->payload[1] != OTA_MAGIC1 ||
@@ -314,15 +308,29 @@ void OtaUpdate::onTxResult(const mesh::Packet* pkt, bool ok) {
     return;
   }
   if (le16(pkt->payload + 3) != _health_nonce) return;
-#if OLIMEX_OTA_TX_TRACE
-  Serial.printf("OTA TX matched boot probe t=%lu ok=%u\n", millis(), unsigned(ok));
-#endif
-  if (ok) {
-    saveBootResult("Confirmed", "radio transmit check passed");
+  if (healthDeadlinePassed()) {
+    rollbackToPrevious("radio transmit check timed out");
+    return;
+  }
+  if (result == TxResult::TimedOut && _health_attempt < _health_max_attempts) {
+    ++_health_nonce;  // A late callback for the previous probe cannot confirm the retry.
+    _health_sent = false;
+    return;
+  }
+
+  const bool sent = result == TxResult::Sent;
+  const char* reason = sent ? "radio transmit check passed" : "radio transmit check failed";
+  char numbered[48];
+  if (_health_max_attempts > 1) {
+    snprintf(numbered, sizeof(numbered), "%s on attempt %u", reason, unsigned(_health_attempt));
+    reason = numbered;
+  }
+  if (sent) {
+    saveBootResult("Confirmed", reason);
     deletePend();
     _health_pending = false;
   } else {
-    rollbackToPrevious("radio transmit check failed");
+    rollbackToPrevious(reason);
   }
 }
 
@@ -883,12 +891,12 @@ void OtaUpdate::sendReport(uint8_t* out) {
   sealFrame(out, 5);
 }
 
-bool OtaUpdate::sendHealthProbe() {
+bool OtaUpdate::sendHealthProbe(uint32_t delay_ms) {
   uint8_t p[OTA_HEALTH_LEN];
   frameHeader(p, OTA_OP_NOP);
   putLe16(p + 3, _health_nonce);
   sealFrame(p, OTA_HEALTH_LEN - 2);
-  return _send != nullptr && _send(_send_ctx, p, sizeof(p), OTA_HEALTH_PROBE_DELAY_MS);
+  return _send != nullptr && _send(_send_ctx, p, sizeof(p), delay_ms);
 }
 
 // ------------------------------------------------------------------ /ota_pend

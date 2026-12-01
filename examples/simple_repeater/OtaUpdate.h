@@ -310,6 +310,12 @@ static_assert(OTA_STATUS_BODY_FIXED == 98, "OP_STATUS_REPORT field order");
 #ifndef OTA_HEALTH_PROBE_DELAY_MS
 #define OTA_HEALTH_PROBE_DELAY_MS 250U
 #endif
+// Transmit attempts within one OTA boot, including the initial probe.
+#ifndef OTA_HEALTH_PROBE_ATTEMPTS
+#define OTA_HEALTH_PROBE_ATTEMPTS 1
+#endif
+static_assert(OTA_HEALTH_PROBE_ATTEMPTS >= 1 && OTA_HEALTH_PROBE_ATTEMPTS <= UINT8_MAX,
+              "OTA_HEALTH_PROBE_ATTEMPTS must be between 1 and 255");
 #define OTA_HEALTH_LEN     7         // NOP(3) nonce(2) crc(2)
 #define OTA_HEALTH_MAX_ATTEMPTS 3    // boots of a new image before it is rejected
 #define OTA_PENDING_TTL_MS 120000    // a pending arm lives two minutes
@@ -340,7 +346,7 @@ class OtaUpdate {
 public:
   enum class State : uint8_t { Idle, Staging, Ready, Error };
 
-  OtaUpdate();
+  explicit OtaUpdate(uint8_t probeAttempts = OTA_HEALTH_PROBE_ATTEMPTS);
   ~OtaUpdate();
 
   // Wire the engine into the node: filesystem, the battery gate (staging is
@@ -364,7 +370,8 @@ public:
   void loop();
 
   // Feed TX completion for the health probe (from logTx / logTxFail).
-  void onTxResult(const mesh::Packet* pkt, bool ok);
+  enum class TxResult { Sent, StartFailed, TimedOut };
+  void onTxResult(const mesh::Packet* pkt, TxResult result);
 
   // CLI handler for everything after the "ota" verb (see otaCLI()).
   void formatStatus(char* reply, size_t reply_size);
@@ -407,6 +414,7 @@ private:
   };
 
   static constexpr uint32_t kHealthTimeoutMs = 15000;
+  static constexpr uint32_t kProbeRetryDelayMs = 1000;
 
   FILESYSTEM* _fs = nullptr;
   BatteryGate* _gate = nullptr;
@@ -443,7 +451,8 @@ private:
 
   bool _health_pending = false;             // freshly-applied image booted
   bool _health_sent = false;                // health probe already dispatched
-  bool _health_checked = false;             // boot pump settled
+  uint8_t _health_attempt = 0;              // transmissions on this boot
+  const uint8_t _health_max_attempts;
   uint32_t _health_deadline = 0;
   uint16_t _health_nonce = 0;               // sha-free marker nonce
 
@@ -498,7 +507,8 @@ private:
   static bool zEmit(void* ctx, const uint8_t* data, size_t len);
   uint32_t ownTargetId() const;
   void sendReport(uint8_t* out);
-  bool sendHealthProbe();
+  bool healthDeadlinePassed() const;
+  bool sendHealthProbe(uint32_t delay_ms);
   bool rollbackToPrevious(const char* why);
   void saveBootResult(const char* outcome, const char* reason);
   bool writePend();

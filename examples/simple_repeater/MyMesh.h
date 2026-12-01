@@ -192,7 +192,13 @@ protected:
 
   void logRx(mesh::Packet* pkt, int len, float score) override;
   void logTx(mesh::Packet* pkt, int len) override;
-  void logTxFail(mesh::Packet* pkt, int len) override;
+  void logTxFail(mesh::Packet* pkt, int len) override {
+    logTxFailure(pkt, len, OtaUpdate::TxResult::StartFailed);
+  }
+  void logTxTimeout(mesh::Packet* pkt, int len) override {
+    logTxFailure(pkt, len, OtaUpdate::TxResult::TimedOut);
+  }
+  void logTxFailure(mesh::Packet* pkt, int len, OtaUpdate::TxResult result);
   // Pick public or private TX power for this one physical transmit. The radio2
   // profile has already been selected by the dispatcher at this point.
   bool onBeforeTransmit(mesh::Packet* pkt) override;

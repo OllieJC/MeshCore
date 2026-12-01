@@ -232,9 +232,14 @@ TEST(DispatcherTransmit, ListensDuringCompletionAndFailureLogging) {
     using TestDispatcher::TestDispatcher;
     bool sent = false;
     bool failed = false;
+    bool timedOut = false;
     void logTx(mesh::Packet*, int) override {
       sent = true;
       EXPECT_TRUE(_radio->isInRecvMode());
+    }
+    void logTxTimeout(mesh::Packet* pkt, int len) override {
+      timedOut = true;
+      TestDispatcher::logTxTimeout(pkt, len);
     }
     void logTxFail(mesh::Packet*, int) override {
       failed = true;
@@ -265,6 +270,7 @@ TEST(DispatcherTransmit, ListensDuringCompletionAndFailureLogging) {
     }
     EXPECT_EQ(d.sent, outcome == Sent);
     EXPECT_EQ(d.failed, outcome != Sent);
+    EXPECT_EQ(d.timedOut, outcome == TimedOut);
     EXPECT_FALSE(mgr.hasPendingPackets());
   }
 }

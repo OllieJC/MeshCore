@@ -619,7 +619,7 @@ void MyMesh::logTx(mesh::Packet *pkt, int len) {
     bridge.sendPacket(pkt);
   }
 #endif
-  ota.onTxResult(pkt, true);
+  ota.onTxResult(pkt, OtaUpdate::TxResult::Sent);
 
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
@@ -639,8 +639,8 @@ void MyMesh::logTx(mesh::Packet *pkt, int len) {
   }
 }
 
-void MyMesh::logTxFail(mesh::Packet *pkt, int len) {
-  ota.onTxResult(pkt, false);
+void MyMesh::logTxFailure(mesh::Packet *pkt, int len, OtaUpdate::TxResult result) {
+  ota.onTxResult(pkt, result);
   if (_logging) {
     File f = openAppend(PACKET_LOG_FILE);
     if (f) {
@@ -1450,11 +1450,7 @@ void MyMesh::setTxPower(int8_t power_dbm) {
 }
 
 bool MyMesh::onBeforeTransmit(mesh::Packet* pkt) {
-  const bool ready = ham.prepareTransmit(radio_driver, pkt, hamAdvertName(), _prefs.tx_power_dbm);
-#if OLIMEX_OTA_TX_TRACE
-  if (!ready && millis() <= 90000) Serial.printf("OTA TX power setup veto t=%lu\n", millis());
-#endif
-  return ready;
+  return ham.prepareTransmit(radio_driver, pkt, hamAdvertName(), _prefs.tx_power_dbm);
 }
 
 bool MyMesh::setRxBoostedGain(bool enable) {

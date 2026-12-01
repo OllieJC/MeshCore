@@ -15,7 +15,11 @@ All four targets use the external Wio-SX1262 for LoRa. Build with
 After an OTA update, the Olimex repeater schedules the radio test packet five
 seconds after setup. Other repeater builds default to 250 ms. Set
 `OTA_HEALTH_PROBE_DELAY_MS` in the target’s build flags to tune this delay.
-The mesh and management interfaces continue to run while the packet is queued.
+
+`OTA_HEALTH_PROBE_ATTEMPTS` sets the total number of transmit attempts per OTA
+boot. The default is one. The Olimex repeater sets it to two, with a one-second
+delay after a transmit timeout. Both attempts share the original deadline.
+`ota result` records which attempt passed.
 
 `SERVER_RESPONSE_DELAY` sets the minimum wait for login, status and telemetry
 replies to 150 ms. `MAX_FLOOD_TX_DELAY_MS` and `MAX_DIRECT_TX_DELAY_MS` cap the
@@ -48,15 +52,9 @@ the new version and `radio transmit check passed`. For a USB install, run
 `reboot`, record `stats-packets`, send `advert.zerohop`, and check that
 `direct_tx` increases.
 
-For a diagnostic repeater build, add `-D OLIMEX_OTA_TX_TRACE=1` to the build
-flags and capture USB serial at 115200 baud. The first 90 seconds of TX
-records include the requested length, expected airtime, elapsed time, DIO1
-edges and chip status. In `end`, the high byte is SX1262 status and the low
-two bytes are IRQ flags. `ffffffff` means BUSY prevented a status read.
-After a TX timeout the trace watches DIO1 for at most one maximum-length
-frame plus 250 ms, capped at four seconds, before normal cleanup. This build also queues one local boot probe on an
-ordinary reboot so it can be compared with OTA. Only a pending update can
-trigger rollback.
+For a radio timeout trace, add `-D OLIMEX_OTA_TX_TRACE=1` to the repeater
+build flags. The USB console at 115200 baud reports the SX1262 status, IRQs,
+device errors and packet length on timeout, or BUSY if the chip cannot be read.
 
 Leave any optional battery-sense jumper to GPIO35 open so the Wio can
 drive BUSY. The repeater uses the UEXT UART for GPS with ESP32 RX on GPIO36

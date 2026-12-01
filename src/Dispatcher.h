@@ -174,6 +174,7 @@ protected:
   virtual void logRx(Packet* packet, int len, float score) { }   // hooks for custom logging
   virtual void logTx(Packet* packet, int len) { }
   virtual void logTxFail(Packet* packet, int len) { }
+  virtual void logTxTimeout(Packet* packet, int len) { logTxFail(packet, len); }
   virtual bool onBeforeTransmit(Packet* packet) { return true; }
   virtual const char* getLogDateTime() { return ""; }
 

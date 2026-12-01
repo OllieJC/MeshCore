@@ -1337,10 +1337,12 @@ TEST_F(OtaTest, BootHealthPassClearsMarker) {
   char result[160];
   otaCLI(fresh, "result", result);
   EXPECT_STREQ(result, "Awaiting radio transmit check");
-  fresh.onTxResult(&health, true);
+  fresh.onTxResult(&health, OtaUpdate::TxResult::Sent);
   EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
   otaCLI(fresh, "result", result);
-  EXPECT_STREQ(result, "Confirmed test-fw-2.0.0 (radio transmit check passed)");
+  EXPECT_STREQ(result, OTA_HEALTH_PROBE_ATTEMPTS > 1
+      ? "Confirmed test-fw-2.0.0 (radio transmit check passed on attempt 1)"
+      : "Confirmed test-fw-2.0.0 (radio transmit check passed)");
 }
 
 TEST_F(OtaTest, BootHealthProbeFailureRollsBack) {
@@ -1348,13 +1350,13 @@ TEST_F(OtaTest, BootHealthProbeFailureRollsBack) {
 
   FakeSlotIo new_slot;
   MockBoard board2;
-  OtaUpdate fresh;
+  OtaUpdate fresh{1};
   fresh.setSender(captureSend, &sent);
   bootFresh(fresh, new_slot, board2);
   fresh.loop();
   ASSERT_EQ(sent.size(), 1u);
   mesh::Packet health = makePacket(sent[0].payload);
-  fresh.onTxResult(&health, false);   // TX timeout
+  fresh.onTxResult(&health, OtaUpdate::TxResult::TimedOut);
   EXPECT_EQ(board2.reboots, 1);
   EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
 
@@ -1394,6 +1396,117 @@ TEST_F(OtaTest, BootHealthProbeTimeoutRollsBack) {
   g_mock_millis++;
   fresh.loop();
   EXPECT_EQ(board2.reboots, 1);
+}
+
+class OtaProbeRetryTest : public OtaTest {
+protected:
+  OtaUpdate fresh{2};
+  FakeSlotIo newSlot;
+  MockBoard newBoard;
+  mesh::Packet first;
+  using Result = OtaUpdate::TxResult;
+
+  void SetUp() override {
+    OtaTest::SetUp();
+    applyImage(testImage(16));
+    bootFresh(fresh, newSlot, newBoard);
+    fresh.setSender(captureSend, &sent);
+    g_mock_millis = UINT32_MAX - 100;
+    fresh.loop();
+    ASSERT_EQ(sent.size(), 1u);
+    first = makePacket(sent[0].payload);
+    g_mock_millis += sent[0].delay_ms + 421;
+  }
+
+  void queueRetry() {
+    fresh.onTxResult(&first, Result::TimedOut);
+    fresh.loop();
+    fresh.loop();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(sent[1].delay_ms, 1000u);
+    EXPECT_NE(sent[0].payload, sent[1].payload);
+    EXPECT_EQ(newBoard.reboots, 0);
+  }
+
+  std::string result() {
+    char reply[160];
+    otaCLI(fresh, "result", reply);
+    return reply;
+  }
+};
+
+TEST_F(OtaTest, ProbeAttemptLimitCanExceedTwo) {
+  applyImage(testImage(16));
+  FakeSlotIo newSlot;
+  MockBoard newBoard;
+  OtaUpdate fresh{3};
+  bootFresh(fresh, newSlot, newBoard);
+  fresh.setSender(captureSend, &sent);
+  for (unsigned attempt = 1; attempt <= 3; ++attempt) {
+    fresh.loop();
+    ASSERT_EQ(sent.size(), attempt);
+    auto probe = makePacket(sent.back().payload);
+    fresh.onTxResult(&probe, attempt < 3 ? OtaUpdate::TxResult::TimedOut : OtaUpdate::TxResult::Sent);
+    EXPECT_EQ(newBoard.reboots, 0);
+  }
+  char reply[160];
+  otaCLI(fresh, "result", reply);
+  EXPECT_STREQ(reply, "Confirmed test-fw-2.0.0 (radio transmit check passed on attempt 3)");
+}
+
+TEST_F(OtaProbeRetryTest, FirstSuccessRecordsAttemptOne) {
+  fresh.onTxResult(&first, Result::Sent);
+  fresh.loop();
+  EXPECT_EQ(sent.size(), 1u);
+  EXPECT_EQ(result(), "Confirmed test-fw-2.0.0 (radio transmit check passed on attempt 1)");
+}
+
+TEST_F(OtaProbeRetryTest, OnlyFreshProbeCanConfirmAttemptTwo) {
+  ASSERT_NO_FATAL_FAILURE(queueRetry());
+  fresh.onTxResult(&first, Result::Sent);
+  fresh.onTxResult(&first, Result::TimedOut);
+  EXPECT_EQ(result(), "Awaiting radio transmit check");
+  EXPECT_TRUE(fs.exists(OTA_PEND_FILE));
+  auto second = makePacket(sent[1].payload);
+  g_mock_millis += sent[1].delay_ms + 282;
+  fresh.onTxResult(&second, Result::Sent);
+  EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
+  EXPECT_EQ(result(), "Confirmed test-fw-2.0.0 (radio transmit check passed on attempt 2)");
+}
+
+TEST_F(OtaProbeRetryTest, SecondTimeoutRollsBackOnce) {
+  ASSERT_NO_FATAL_FAILURE(queueRetry());
+  auto second = makePacket(sent[1].payload);
+  fresh.onTxResult(&second, Result::TimedOut);
+  fresh.loop();
+  EXPECT_EQ(sent.size(), 2u);
+  EXPECT_EQ(newBoard.reboots, 1);
+  EXPECT_FALSE(fs.exists(OTA_PEND_FILE));
+  EXPECT_EQ(result(), "Rolled back from test-fw-2.0.0 (radio transmit check failed on attempt 2)");
+}
+
+TEST_F(OtaProbeRetryTest, StartFailureRollsBackWithoutRetry) {
+  fresh.onTxResult(&first, Result::StartFailed);
+  fresh.loop();
+  EXPECT_EQ(sent.size(), 1u);
+  EXPECT_EQ(newBoard.reboots, 1);
+}
+
+TEST_F(OtaProbeRetryTest, RetryCannotExtendOriginalDeadline) {
+  ASSERT_NO_FATAL_FAILURE(queueRetry());
+  auto second = makePacket(sent[1].payload);
+  g_mock_millis += 15000 - 421;
+  fresh.onTxResult(&second, Result::Sent);
+  EXPECT_EQ(newBoard.reboots, 1);
+  EXPECT_EQ(result(), "Rolled back from test-fw-2.0.0 (radio transmit check timed out)");
+}
+
+TEST_F(OtaProbeRetryTest, UnqueueableRetryRollsBack) {
+  fresh.onTxResult(&first, Result::TimedOut);
+  fresh.setSender(nullptr, nullptr);
+  fresh.loop();
+  EXPECT_EQ(newBoard.reboots, 1);
+  EXPECT_EQ(result(), "Rolled back from test-fw-2.0.0 (could not queue the radio test packet)");
 }
 
 // An image that hangs or crashes before loop() can never fail the probe, so

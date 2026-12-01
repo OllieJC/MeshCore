@@ -1,3 +1,4 @@
+- The Olimex repeater retries a timed-out OTA radio probe once. `ota result` reports which transmission confirmed the image.
 - The Radio section keeps its mesh advert buttons visible with common browser content blockers.
 - Companion web chat shows received hop counts and observed repeats. Send Again reuses the original packet hash and restarts the displayed time and repeat count in the browser. Repeater and sensor consoles omit the chat, contact and map assets.
 - The web console uses browser-native hashing on HTTPS and a smaller offline fallback on plain HTTP for sign-in and firmware uploads.
