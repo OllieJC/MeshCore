@@ -107,7 +107,9 @@ const char* contactCardApi(JsonObjectConst in, JsonDocument& out) {
 void readMessages(JsonObjectConst in, JsonDocument& out) {
   const uint32_t boot = webBootId();
   out["bootId"] = boot;
+  bool sameBoot = in["bootId"] == boot;
   messages.read((in["bootId"] | boot) == boot ? (in["since"] | 0U) : 0, out);
+  messages.readHeard(sameBoot ? (in["heardRevision"] | 0U) : 0, out);
 }
 
 const char* companionApi(const char* path, JsonObjectConst in, JsonDocument& out) {
@@ -154,7 +156,16 @@ const char* companionApi(const char* path, JsonObjectConst in, JsonDocument& out
     if (!strcmp(path, "/api/send")) {
       JsonString text = in["text"].as<JsonString>();
       if (!text || !text.size() || text.size() > MAX_TEXT_LEN || text.size() != strlen(text.c_str())) return "Invalid message length";
-      const uint32_t now = rtc_clock.getCurrentTimeUnique();
+      ChatPacketHash hash;
+      hash.verify = !in["resend"].isNull();
+      if (hash.verify) {
+        JsonString hex = in["resend"].as<JsonString>();
+        if (!hex || hex.size() != 2 * MAX_HASH_SIZE || !in["time"].is<uint32_t>() ||
+            cliDecodeHex(hex.c_str(), hex.size(), hash.bytes, sizeof(hash.bytes)) != MAX_HASH_SIZE)
+          return "Invalid resend";
+      }
+      const char* failure = hash.verify ? "Original packet could not be recreated or queued" : "Radio queue full";
+      const uint32_t now = hash.verify ? in["time"].as<uint32_t>() : rtc_clock.getCurrentTimeUnique();
       if (!in["peer"].isNull()) {
         uint8_t pub[PUB_KEY_SIZE];
         JsonString peer = in["peer"].as<JsonString>();
@@ -163,8 +174,9 @@ const char* companionApi(const char* path, JsonObjectConst in, JsonDocument& out
         auto* contact = the_mesh.lookupContactByPubKey(pub, sizeof(pub));
         if (!contact) return "Contact is no longer stored";
         uint32_t ack, timeout;
-        if (the_mesh.sendMessage(*contact, now, 0, text.c_str(), ack, timeout) == MSG_SEND_FAILED) return "Radio queue full";
-        messages.addDirect(now, *contact, text.c_str(), true);
+        if (the_mesh.sendMessage(*contact, now, 0, text.c_str(), ack, timeout, &hash) == MSG_SEND_FAILED) return failure;
+        if (hash.verify) messages.track(hash, contact->out_path_len);
+        else messages.sent(messages.addDirect(now, *contact, text.c_str(), true), hash, contact->out_path_len);
       } else {
         ChannelDetails ch;
         const char* sender = the_mesh.getNodeName();
@@ -175,8 +187,9 @@ const char* companionApi(const char* path, JsonObjectConst in, JsonDocument& out
           if (strcmp(in["thread"] | "", thread)) return "Channel changed. Reopen Chat";
         }
         if (text.size() + strlen(sender) + 2 > MAX_TEXT_LEN) return "Invalid message length";
-        if (!the_mesh.sendGroupMessage(now, ch.channel, sender, text.c_str(), text.size())) return "Radio queue full";
-        messages.addChannel(now, ch, text.c_str(), true);
+        if (!the_mesh.sendGroupMessage(now, ch.channel, sender, text.c_str(), text.size(), &hash)) return failure;
+        if (hash.verify) messages.track(hash, OUT_PATH_UNKNOWN);
+        else messages.sent(messages.addChannel(now, ch, text.c_str(), true), hash);
       }
     }
     readMessages(in, out);

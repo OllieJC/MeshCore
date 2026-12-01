@@ -58,7 +58,7 @@ class Radio:
             self.channels.append({"thread":"c"+"f"*16,"name":data["name"],"id":2})
             return route.fulfill(json={"channels":self.channels})
         assert path in ("chat", "messages", "send"), path
-        if path == "send":
+        if path == "send" and "resend" not in data:
             thread = "d"+data["peer"] if "peer" in data else data["thread"]
             self.add(thread, data["text"], True, source="Robin" if thread == NEW_PEER else "#local")
         start = data.get("since", 0) if data.get("bootId", self.boot) == self.boot else 0
@@ -87,9 +87,12 @@ def exercise(page, origin, radio, shots):
     channels, log = page.locator("#channels"), page.locator("#messages")
     radio.add(CHANNEL, "Ada: First report for @[Robin]")
     radio.add(CHANNEL, "Received, @[MÉSH Room] and @[<b>Ada</b>]. @[] @[unfinished", True)
+    radio.messages[0]["hops"] = 7
+    radio.messages[1]["hash"] = "1122334455667788"
     radio.add(PEER, "Same name, private message for @[Robin]")
     radio.add(CHANNEL, "Ada: Twice")
     radio.add(CHANNEL, "Ada: Twice")
+    radio.messages[-1]["hops"] = -1
     page.goto(origin)
     tab("chat")
     expect(channels.locator("button")).to_have_count(3)
@@ -97,6 +100,32 @@ def exercise(page, origin, radio, shots):
     expect(log.locator(".bubble")).to_have_count(4)
     expect(log.locator(".bubble strong").first).to_have_text("Ada")
     expect(log.locator(".mine strong")).to_have_text("You")
+    expect(log.locator(".chatMeta").first).to_contain_text("7 Hops")
+    expect(log.locator(".chatMeta").nth(2)).to_contain_text("Hops Unknown")
+    expect(log.locator(".chatMeta").last).to_contain_text(" · Direct")
+    own_meta = log.locator(".mine .chatMeta")
+    expect(own_meta).to_contain_text("Heard 0 Repeats")
+    own_meta.get_by_text("Heard 0 Repeats").click()
+    expect(page.get_by_role("dialog")).to_contain_text("No repeats heard")
+    page.get_by_role("button",name="Close contact card").click()
+    before = len([c for c in radio.calls if c[0] == "send"])
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    own_meta.get_by_text("Send Again").click()
+    assert len([c for c in radio.calls if c[0] == "send"]) == before
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_request("**/api/send") as req:
+        own_meta.get_by_text("Send Again").click()
+    assert req.value.post_data_json["resend"] == radio.messages[1]["hash"]
+    assert req.value.post_data_json["time"] == radio.messages[1]["time"]
+    assert req.value.post_data_json["text"] == radio.messages[1]["text"]
+    for count, label in ((1,"Heard 1 Repeat"),(8,"Heard 8 Repeats")):
+        update = {"hash":radio.messages[1]["hash"],"count":count,"id":1,
+                  "recent":[{"time":1234567,"relay":"ABCD","hops":7,"snr":-3}]}
+        page.evaluate("data => receiveChat(data)",{"bootId":radio.boot,"heard":[update]})
+        expect(own_meta.get_by_text(label,exact=True)).to_be_visible()
+    own_meta.get_by_text("Heard 8 Repeats").click()
+    expect(page.get_by_role("dialog")).to_contain_text("relay ABCD")
+    page.get_by_role("button",name="Close contact card").click()
     expect(log.locator(".bubble p").first).to_have_text("First report for @Robin")
     expect(log.locator(".mine p")).to_have_text("Received, @MÉSH Room and @<b>Ada</b>. @[] @[unfinished")
     expect(log.locator(".mine .mention")).to_have_count(2)
@@ -190,6 +219,7 @@ def exercise(page, origin, radio, shots):
 
     # Reopening the same ring keeps distinct identical posts and deduplicates old reads.
     page.reload(); tab("chat"); choose(CHANNEL)
+    expect(log.get_by_text("Heard 8 Repeats",exact=True)).to_be_visible()
     expect(log.locator(".bubble")).to_have_count(5)
     expect(log.get_by_text("Twice", exact=True)).to_have_count(2)
     expect(log.get_by_role("button",name="@Robin",exact=True)).to_have_count(1)

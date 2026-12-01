@@ -46,11 +46,22 @@ static struct {
   void setContactFavourite(ContactInfo& c, bool fav) {
     if (c.isFav() != fav) { c.flags = (c.flags & ~1) | fav; ++contactWrites; }
   }
-  int sendMessage(const ContactInfo&, uint32_t, uint8_t, const char*, uint32_t&, uint32_t&) {
-    ++transmissions; return MSG_SEND_SENT_DIRECT;
+  bool send(uint8_t type, uint32_t time, const char* text, ChatPacketHash* hash) {
+    mesh::Packet pkt;
+    pkt.header = type << PH_TYPE_SHIFT;
+    memcpy(pkt.payload, &time, 4);
+    size_t size = strlen(text);
+    memcpy(pkt.payload + 4, text, size);
+    pkt.payload_len = 4 + size;
+    if (!hash->accept(pkt)) return false;
+    ++transmissions;
+    return true;
   }
-  bool sendGroupMessage(uint32_t, const mesh::GroupChannel&, const char*, const char*, size_t) {
-    ++transmissions; return true;
+  int sendMessage(const ContactInfo&, uint32_t time, uint8_t, const char* text, uint32_t&, uint32_t&, ChatPacketHash* hash) {
+    return send(PAYLOAD_TYPE_TXT_MSG, time, text, hash) ? MSG_SEND_SENT_DIRECT : MSG_SEND_FAILED;
+  }
+  bool sendGroupMessage(uint32_t time, const mesh::GroupChannel&, const char*, const char* text, size_t, ChatPacketHash* hash) {
+    return send(PAYLOAD_TYPE_GRP_TXT, time, text, hash);
   }
 } the_mesh;
 static struct { uint32_t getCurrentTimeUnique() const { return 100; } } rtc_clock;
@@ -253,4 +264,44 @@ TEST_F(WebCompanion, CardShowsStoredDetailsAndAppliesOnlyKeyedActions) {
   in.remove("action");
   ASSERT_EQ(post("/api/contact"), nullptr);
   EXPECT_TRUE(out["contact"].isNull());
+}
+
+TEST_F(WebCompanion, ResendVerifiesOriginalPacketAndDoesNotAppendHistory) {
+  in["name"] = "#local";
+  ASSERT_EQ(post("/api/join"), nullptr);
+  in.clear(); in["channel"] = 0; in["text"] = "hi";
+  ASSERT_EQ(post("/api/send"), nullptr);
+  const auto hash = out["messages"][0]["hash"].as<std::string>();
+  in["resend"] = hash; in["time"] = 100;
+  ASSERT_EQ(post("/api/send"), nullptr);
+  EXPECT_EQ(out["cursor"], 1);
+  in["time"] = 99;
+  EXPECT_NE(post("/api/send"), nullptr);
+  EXPECT_EQ(the_mesh.transmissions, 2);
+}
+
+TEST_F(WebCompanion, CountsOverheardRelaysBeforeDeduplicationAndPreservesHash) {
+  mesh::Packet p;
+  p.header = (PAYLOAD_TYPE_GRP_TXT << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+  p.payload[0] = 42; p.payload_len = 1;
+  ChatPacketHash hash;
+  ASSERT_TRUE(hash.accept(p));
+  nodeweb::messages.track(hash, OUT_PATH_UNKNOWN);
+  nodeweb::messages.heard(p, 0); // No relay has touched this flood.
+  p.setPathHashSizeAndCount(2, 7);
+  p.path[12] = 0xab; p.path[13] = 0xcd; p._snr = -12;
+  for (uint32_t i = 1; i <= 8; ++i) nodeweb::messages.heard(p, i);
+  p.payload[0] ^= 1;
+  nodeweb::messages.heard(p, 9);
+  ASSERT_EQ(post("/api/chat"), nullptr);
+  const auto tx = out["heard"][0];
+  EXPECT_EQ(tx["count"], 8);
+  EXPECT_EQ(tx["recent"].size(), 4u);
+  EXPECT_EQ(tx["recent"][0]["time"], 5);
+  EXPECT_EQ(tx["recent"][3]["hops"], 7);
+  EXPECT_EQ(tx["recent"][3]["snr"], -3);
+  EXPECT_STRCASEEQ(tx["recent"][3]["relay"], "ABCD");
+  in["heardRevision"] = out["heardRevision"].as<unsigned>(); in["bootId"] = 123;
+  ASSERT_EQ(post("/api/messages"), nullptr);
+  EXPECT_TRUE(out["heard"].isNull());
 }

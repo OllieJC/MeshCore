@@ -470,9 +470,20 @@ mesh::Packet* BaseChatMesh::composeMsgPacket(const ContactInfo& recipient, uint3
   return createDatagram(PAYLOAD_TYPE_TXT_MSG, recipient.id, recipient.getSharedSecret(self_id), temp, len);
 }
 
-int  BaseChatMesh::sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout) {
+// Check the ciphertext before enqueueing. A renamed sender or changed key cannot
+// silently turn a resend into a different on-air message.
+bool BaseChatMesh::acceptChatPacket(mesh::Packet* pkt, ChatPacketHash* hash) {
+  if (!pkt) return false;
+  if (hash && !hash->accept(*pkt)) {
+    releasePacket(pkt);
+    return false;
+  }
+  return true;
+}
+
+int  BaseChatMesh::sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout, ChatPacketHash* hash) {
   mesh::Packet* pkt = composeMsgPacket(recipient, timestamp, attempt, text, expected_ack);
-  if (pkt == NULL) return MSG_SEND_FAILED;
+  if (!acceptChatPacket(pkt, hash)) return MSG_SEND_FAILED;
 
   uint32_t t = _radio->getEstAirtimeFor(pkt->getRawLength());
 
@@ -515,7 +526,7 @@ int  BaseChatMesh::sendCommandData(const ContactInfo& recipient, uint32_t timest
   return rc;
 }
 
-bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len) {
+bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len, ChatPacketHash* hash) {
   uint8_t temp[5+MAX_TEXT_LEN+32];
   memcpy(temp, &timestamp, 4);   // mostly an extra blob to help make packet_hash unique
   temp[4] = 0;  // TXT_TYPE_PLAIN
@@ -529,7 +540,7 @@ bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& chan
   ep[text_len] = 0;  // null terminator
 
   auto pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel, temp, 5 + prefix_len + text_len);
-  if (pkt) {
+  if (acceptChatPacket(pkt, hash)) {
     sendFloodScoped(channel, pkt);
     return true;
   }

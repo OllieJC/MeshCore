@@ -6,6 +6,8 @@ Sign in with the admin password or, when offered, the active Bluetooth pairing P
 
 Use **Terminal** for CLI commands and **Settings** to configure the services in your build. Companions also offer chat, contacts and an optional map. See the [network commands and build flags](cli_commands.md#network-services).
 
+On a companion, **Send Again** resends a message with its original packet hash. The node tracks repeats for its eight most recent distinct outgoing chat packets. Select the repeat count to see up to four recent radio observations.
+
 ## HTTPS
 
 For TLS 1.2 on an ESP32 web build, run `git submodule update --init lib/MeshBearSSL/upstream` and add `-DMESH_WEB_TLS=1` to the target’s build flags. HTTP then redirects to HTTPS.

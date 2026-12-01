@@ -30,13 +30,13 @@ dt{color:var(--quiet)}dd{margin:0;text-align:right;font-variant-numeric:tabular-
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px;overflow:auto;background:var(--wash);padding:14px}
 #term input{font-family:monospace}.stack{display:grid;gap:12px}.record{display:grid;grid-template-columns:1fr auto}.record p{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere}.record small{overflow-wrap:anywhere}
 #notice{min-height:1.5em;margin:12px 0}#gate button{margin-top:15px}input[type=number]{max-width:110px}details{margin-top:16px}summary{cursor:pointer;font-weight:600}details form{margin-top:12px}
-.filterBar{flex-wrap:wrap;margin-bottom:14px}#contacts h2{margin:0}.nodeFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+/* social */.filterBar{flex-wrap:wrap;margin-bottom:14px}#contacts h2{margin:0}.nodeFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .nodeFilters select,.nodeFilters input{width:auto;height:40px}.nodeFilters input{width:12em}.nodeFilters button{height:40px}
 #people .record{row-gap:3px}#people strong{overflow-wrap:anywhere}#people .detail{grid-column:1/-1}#people a{color:var(--ink);margin-left:.65em;text-underline-offset:2px}
 @media(max-width:640px){.nodeFilters{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr)}.nodeFilters select,.nodeFilters input{width:100%}}
-#radio label{flex:none;min-width:0}#radio label:first-child{width:8em}#radio input{max-width:none}
+/* /social */#radio label{flex:none;min-width:0}#radio label:first-child{width:8em}#radio input{max-width:none}
 .adverts{margin:16px 0 0;padding:0;border:0;min-width:0}.adverts legend{padding:0;margin-bottom:6px;font-weight:550}.check{display:flex;align-items:center;gap:8px}.check input{width:auto;min-height:0}
-#mapHost,#mapFrame{background:var(--wash)}#mapFrame{display:block;width:100%;height:clamp(340px,62vh,700px);border:1px solid var(--line)}.hint{font-size:14px;color:var(--quiet);font-weight:400}
+/* social */#mapHost,#mapFrame{background:var(--wash)}#mapFrame{display:block;width:100%;height:clamp(340px,62vh,700px);border:1px solid var(--line)}.hint{font-size:14px;color:var(--quiet);font-weight:400}
 #mapKey{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px;color:var(--quiet)}#mapKey span{display:inline-flex;align-items:center;gap:6px}#mapKey i{width:10px;height:10px;border-radius:50%;background:var(--pin)}
 .chatGrid{display:grid;grid-template-columns:minmax(225px,30%) minmax(0,1fr);gap:16px;align-items:start}
 #chatList,#chatThread{margin:0;display:flex;flex-direction:column;height:clamp(350px,62vh,680px)}
@@ -46,7 +46,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 .threadChoice small{grid-column:1/-1;font-weight:400}.threadChoice[aria-current=true],.threadChoice:hover{background:var(--wash);box-shadow:inset 3px 0 var(--ink)}
 #messages{flex:1;min-height:0;overflow:auto;padding:14px 0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;overflow-anchor:none}
 .bubble{max-width:86%;padding:7px 11px;background:var(--wash);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
-.bubble.mine{align-self:flex-end;background:light-dark(#e2effb,#19344c)}.bubble p{white-space:pre-wrap}.bubble time{font-size:11px}.bubble strong{display:block;font-size:13px}
+.bubble.mine{align-self:flex-end;background:light-dark(#e2effb,#19344c)}.bubble p{white-space:pre-wrap}.chatMeta,.chatMeta time{font:11px/1.55 ui-monospace,monospace}.chatMeta .cardLink{margin:0}.bubble strong{display:block;font-size:13px}
 #compose{display:flex;gap:8px;border-top:1px solid var(--line);padding-top:12px}#chatStorageNotice:not(:empty){margin-top:10px}
 @media(max-width:640px){.chatGrid{display:block}#chatBack{display:inline-block}#chat:not([data-view=thread]) #chatThread,#chat[data-view=thread] #chatList{display:none}#chatList,#chatThread{height:clamp(320px,65dvh,680px)}}
 .contactName,.cardLink{display:inline;min-height:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;text-align:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em}
@@ -56,7 +56,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 .cardHead{display:flex;align-items:start;gap:16px;margin-bottom:16px}.cardHead h2{flex:1;overflow-wrap:anywhere;margin:4px 0 0}.cardHead button{font-size:20px;line-height:1;width:40px;padding:0}
 #cardDetails dt{flex:none}#cardDetails dd{min-width:0;overflow-wrap:anywhere}.cardLink{margin-left:.6em}#cardStatus:not(:empty),#cardActions:not(:empty){margin-top:16px}
 @media(max-width:640px){#contactCard{position:fixed;inset:0;margin:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;padding:20px}}
-[hidden]{display:none!important}
+/* /social */[hidden]{display:none!important}
 @media(max-width:640px){header,main{width:calc(100% - 28px)}header{height:62px;gap:6px}.grid{grid-template-columns:1fr}main{padding-top:28px}article{padding:16px}nav{margin-top:20px}nav button{padding:10px 9px}header button{font-size:13px;padding:6px 8px}}
 </style>
 </head>
@@ -66,12 +66,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="15"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
-<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
+<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><!-- social --><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><!-- /social --><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
 <section id="overview">
 <div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form><fieldset class="adverts"><legend>Advertise node to mesh</legend><div class="row"><button data-advert="zerohop">Advert zerohop</button><button data-advert="flood">Advert flood</button></div></fieldset></article>
 <article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
 <p style="margin-top:16px"><button id="refresh">Refresh readings</button></p></section>
-<section id="chat" hidden><div class="chatGrid">
+<!-- social --><section id="chat" hidden><div class="chatGrid">
 <article id="chatList"><h2>Conversations</h2><input id="chatSearch" type="search" aria-label="Search conversations" placeholder="Search chats" autocomplete="off"><div id="channels"></div><details><summary>Join a channel</summary><form id="join" class="stack"><label>Channel name<input id="channelName" placeholder="#local" required maxlength="31"></label><label>Channel key (32 hex digits)<input id="channelKey" type="password" autocomplete="off" placeholder="Optional for #channels" pattern="[a-fA-F0-9]{32}" maxlength="32"></label><button>Join channel</button></form></details></article>
 <article id="chatThread"><div class="chatHead"><button id="chatBack" type="button">‹ Back</button><div><h2 id="chatTitle">Messages</h2><small id="chatKind"></small></div></div>
 <div id="messages" role="region" aria-label="Message history" tabindex="0"></div>
@@ -81,12 +81,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <input name="query" type="search" aria-label="Contact name" placeholder="Search names" autocomplete="off"><button type="submit">Search</button><button type="button" name="clear">Reset</button></template>
 <section id="contacts" hidden><article><div class="heading filterBar"><h2>Users and devices</h2><form id="contactFilters" class="nodeFilters" role="search" aria-label="Contacts"></form></div><div id="people"></div><button id="more" hidden>Load more</button></article></section>
 <section id="map" hidden><article><div class="heading filterBar"><p id="mapStatus" role="status"></p><form id="mapFilters" class="nodeFilters" role="search" aria-label="Map contacts"></form></div><div id="mapHost"></div><div id="mapKey" role="group" aria-label="Pin colours by device type"></div></article></section>
-<section id="settings" hidden><p id="noSettings" hidden>This build has no map or Wi-Fi settings.</p><div class="grid">
-<article id="mapSettings"><h2>Map</h2><form id="mapPrefs" class="stack"><label class="check"><input id="mapEnabled" type="checkbox">Show Map tab in this browser</label>
+<!-- /social --><section id="settings" hidden><p id="noSettings" hidden>No settings are available on this build.</p><div class="grid">
+<!-- social --><article id="mapSettings"><h2>Map</h2><form id="mapPrefs" class="stack"><label class="check"><input id="mapEnabled" type="checkbox">Show Map tab in this browser</label>
 <div id="mapSources" class="stack"><label>MapLibre CDN directory<input id="maplibreCdn" type="url" spellcheck="false"></label>
 <label>Light map style URL<input id="lightStyle" type="url" spellcheck="false"></label>
 <label>Dark map style URL<input id="darkStyle" type="url" spellcheck="false"></label></div><button>Save map settings</button></form></article>
-<article id="wifiSettings" hidden><h2>Wi-Fi</h2><form id="wifiPrefs" class="stack"><label>SSID<input id="ssid" maxlength="32" required autocomplete="off"></label>
+<!-- /social --><article id="wifiSettings" hidden><h2>Wi-Fi</h2><form id="wifiPrefs" class="stack"><label>SSID<input id="ssid" maxlength="32" required autocomplete="off"></label>
 <label>New Wi-Fi password<input id="wifiKey" type="password" autocomplete="new-password" maxlength="63" minlength="8"><span class="hint">Leave blank to keep the saved password.</span></label><label class="check"><input id="openWifi" type="checkbox">Use an open network</label>
 <label>Idle timeout (minutes)<input id="idleMin" type="number" min="0" max="65535" step="1" required><span class="hint">0 keeps Wi-Fi on.</span></label>
 <label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article><!-- tls-settings --></div></section>
@@ -104,7 +104,7 @@ curl<span id="uploadTlsFlag"></span> --fail-with-body -H 'Expect:' -H 'Content-T
   --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
-<dialog id="contactCard" aria-labelledby="cardTitle">
+<!-- social --><dialog id="contactCard" aria-labelledby="cardTitle">
 <div class="cardHead"><h2 id="cardTitle"></h2><button id="cardClose" aria-label="Close contact card" autofocus>×</button></div>
 <dl id="cardDetails"></dl><p id="cardStatus" class="muted" role="status"></p><div id="cardActions" class="row"></div>
 </dialog>
@@ -170,57 +170,25 @@ window.addEventListener('message',async function init(event){
   } catch(e) {status.textContent='Map unavailable. '+e.message;}
 });
 </script></template>
-<script src="vendor/noble-hashes/sha2.min.js"></script>
+<!-- /social --><script src="vendor/noble-hashes/sha2.min.js"></script>
 <script src="sha512crypt.js"></script>
-<script src="chat.js"></script>
+<!-- social --><script src="chat.js"></script>
 <script src="contact-card.js"></script>
-<script>
+<script src="contacts-map.js"></script>
+<!-- /social --><script>
 'use strict';
 const el = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[data-tab]')];
-let tab = 'overview', state, offset = 0, poll = 0, generation = 0, sessionEpoch = 0;
-const mapDefaults = {
-  maplibreCdn:'https://unpkg.com/maplibre-gl@^6.20.0/dist/',
-  lightStyle:'https://tiles.openfreemap.org/styles/bright',
-  darkStyle:'https://tiles.openfreemap.org/styles/dark'
-};
-function readMapPrefs() {
-  try { return JSON.parse(localStorage.getItem('contactMap')) || {}; } catch { return {}; }
-}
-let mapPrefs = readMapPrefs();
-let contactRequest = 0;
-const contactPages = new Map();
-function mapUrl(key, value) {
-  const url = new URL(value || mapDefaults[key]);
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
-    throw Error('Enter an HTTP or HTTPS map URL without login credentials.');
-  if (key !== 'maplibreCdn') return url.href;
-  if (url.search || url.hash) throw Error('Enter a CDN directory URL without a query or fragment.');
-  return url.href.replace(/\/?$/, '/');
-}
-const systemDark = matchMedia('(prefers-color-scheme: dark)');
-function mapScheme() {
-  const mode = document.documentElement.dataset.theme;
-  return mode==='auto' ? (systemDark.matches ? 'dark' : 'light') : mode;
-}
-function mapTheme() {
-  const scheme = mapScheme(), key = scheme==='dark' ? 'darkStyle' : 'lightStyle';
-  return {scheme,style:mapUrl(key,mapPrefs[key])};
-}
-function updateMapStyle() {
-  el('mapFrame')?.contentWindow.postMessage({type:'style',...mapTheme()},'*');
-}
-systemDark.addEventListener('change',updateMapStyle);
+let tab = 'overview', state, generation = 0, sessionEpoch = 0;
 function syncSettingsVisibility() {
   const companion = state?.role === 'companion';
-  tabs.find(b=>b.dataset.tab==='map').hidden = !companion || mapPrefs.enabled === false;
+  window.socialViews?.visibility(companion);
   el('noSettings').hidden = companion || state?.wifiSettings === true || !!el('tlsPrefs');
-  el('mapSettings').hidden = !companion;
   el('wifiSettings').hidden = !state?.wifiSettings;
 }
 function theme(mode) {
   document.documentElement.dataset.theme = mode;
-  updateMapStyle();
+  window.socialViews?.theme();
   el('theme').textContent = 'Theme · ' + mode[0].toUpperCase() + mode.slice(1);
   try { localStorage.setItem('theme', mode); } catch {}
 }
@@ -233,16 +201,14 @@ el('theme').onclick = () => theme(modes[(modes.indexOf(document.documentElement.
 function signedOut(options) {
   el('pinHint').hidden = options.bluetoothPinLogin !== true;
   sessionEpoch++; generation++;
-  clearTimeout(poll);
-  closeContactCard();
-  state = null; offset = 0; contactPages.clear(); clearChatSession();
+  window.socialViews?.reset();
+  state = null;
   recentCommands = []; recallDepth = 0; commandDraft = '';
-  listFilters.reset(); mapFilters.reset();
-  closeMap(); el('wifiPrefs').reset(); el('tlsPrefs')?.reset();
+  el('wifiPrefs').reset(); el('tlsPrefs')?.reset();
   el('app').hidden = el('logout').hidden = true;
   el('gate').hidden = false;
-  for (const id of ['history','people','sensors','stats','name','board','filter']) el(id).replaceChildren();
-  for (const id of ['login','join','compose','term','radio']) el(id).reset();
+  for (const id of ['history','sensors','stats','name','board','filter']) el(id).replaceChildren();
+  for (const id of ['login','term','radio']) el(id).reset();
   el('upload').reset(); el('upload').hidden = el('firmwareApi').hidden = true;
   el('buildInfo').replaceChildren(); el('uploadStatus').textContent = '';
   el('credential').focus();
@@ -299,98 +265,6 @@ function showState(data) {
     metric(el('sensors'),sensor.name.replaceAll('_',' ')+' · '+sensor.channel,value+(units[sensor.name] || ''));
   }
   syncSettingsVisibility();
-  for (const b of tabs.filter(b => ['chat','contacts'].includes(b.dataset.tab))) b.hidden = data.role !== 'companion';
-}
-const deviceTypes = [
-  {label:'Device',color:'#667085'},
-  {label:'User',plural:'Users',color:'#0072b2'},
-  {label:'Repeater',plural:'Repeaters',color:'#d55e00'},
-  {label:'Room server',plural:'Room servers',color:'#9954a5'},
-  {label:'Sensor',plural:'Sensors',color:'#008562'}
-];
-function bindNodeFilters(id,onChange) {
-  const form = el(id);
-  form.append(el('filterFields').content.cloneNode(true));
-  const {kind,query,clear} = form.elements;
-  for (const [i,type] of deviceTypes.entries()) if (type.plural) kind.add(new Option(type.plural,i));
-  kind.add(new Option('Favourites','fav'),1);
-  const filters = {
-    kind:'', name:'',
-    matches(p) {
-      const selected = this.kind==='fav' ? p.favourite : !this.kind || Number(this.kind)===p.type;
-      return selected && (!this.name || (p.name || '').toLowerCase().includes(this.name));
-    },
-    reset() { form.reset(); this.kind=''; this.name=''; }
-  };
-  function apply() {
-    filters.kind=kind.value; filters.name=query.value.trim().toLowerCase();
-    action(onChange);
-  }
-  form.onsubmit=e=>{e.preventDefault(); apply();};
-  kind.onchange=apply;
-  clear.onclick=()=>{filters.reset(); action(onChange);};
-  return filters;
-}
-function contactRow(p) {
-  const row = document.createElement('div'); row.className = 'record';
-  const hash = element('small',p.id); hash.className = 'detail';
-  const name = document.createElement('strong'); name.append(contactName(p));
-  row.append(name,element('small',(deviceTypes[p.type] || deviceTypes[0]).label),hash);
-  if (canOpenChat(p)) {
-    const link = element('a','Message'); link.href = '#chat';
-    link.onclick = event => { event.preventDefault(); action(()=>selectTab('chat',p)); };
-    hash.append(link);
-  }
-  if (Number.isFinite(p.lat) && Number.isFinite(p.lon)) {
-    const location = element('small',p.lat.toFixed(6)+', '+p.lon.toFixed(6));
-    location.className = 'detail';
-    if (mapPrefs.enabled !== false) {
-      const link = element('a','Open in map'); link.href = '#map';
-      link.onclick = event => {
-        event.preventDefault();
-        action(()=>selectTab('map',p));
-        tabs.find(b=>b.dataset.tab==='map').focus();
-      };
-      location.append(link);
-    }
-    row.append(location);
-  }
-  return row;
-}
-async function contactPage(start,filters) {
-  const page = await api('/contacts',{offset:start,...filters});
-  if (page.next !== -1 && page.next <= start) throw Error('Invalid contacts cursor');
-  return page;
-}
-async function readContacts() {
-  const seq = ++contactRequest, gen = generation;
-  const kind = listFilters.kind, filters = kind==='fav' ? {favourite:true} : kind ? {type:Number(kind)} : {};
-  const list = el('people');
-  el('more').hidden = true;
-  if (!offset) list.textContent = 'Loading contacts…';
-  do {
-    const key = kind+':'+offset;
-    const page = contactPages.get(key) || await contactPage(offset,filters);
-    if (generation !== gen || seq !== contactRequest) return;
-    contactPages.set(key,page);
-    const matches = page.contacts.filter(p=>listFilters.matches(p));
-    if (matches.length) {
-      if (!list.children.length) list.replaceChildren();
-      list.append(...matches.map(contactRow));
-    }
-    offset = page.next;
-  } while (listFilters.name && offset !== -1);
-  if (!list.children.length) list.textContent = 'No matching contacts.';
-  el('more').hidden = offset === -1;
-}
-function schedule() {
-  clearTimeout(poll);
-  if (tab !== 'chat' || document.hidden || !state) return;
-  const gen = generation;
-  poll = setTimeout(async () => {
-    await action(async () => { const data = await api('/messages',chatCursor()); if (generation === gen) receiveChat(data); });
-    if (generation === gen) schedule();
-  },12000);
 }
 function showFirmware(info) {
   const list = el('buildInfo'); list.replaceChildren();
@@ -407,28 +281,16 @@ function showFirmware(info) {
   el('uploadNode').textContent = 'node=' + "'" + location.origin.replaceAll("'", "'\\''") + "'";
 }
 async function selectTab(id,focusedContact) {
-  closeMap(); contactPages.clear(); el('wifiKey').value = '';
-  tab = id; const gen = ++generation; clearTimeout(poll);
+  window.socialViews?.leave(); el('wifiKey').value = '';
+  tab = id; const gen = ++generation;
   for (const b of tabs) {
     const active = b.dataset.tab === id;
     el(b.dataset.tab).hidden = !active;
     if (active) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   }
-  if (id === 'chat') {
-    openChat(focusedContact);
-    try {
-      const data = await api('/chat',chatCursor());
-      if (generation === gen) receiveChat(data);
-    } finally { if (generation === gen) schedule(); }
-  }
-  if (id === 'contacts') { offset = 0; await readContacts(); }
-  if (id === 'map') {
-    try { await showMap(gen,focusedContact); } catch (error) { if (gen === generation) el('mapStatus').textContent=error.message; }
-  }
+  if (window.socialViews) await window.socialViews.select(id,gen,focusedContact);
+  if (gen !== generation) return;
   if (id === 'settings') {
-    el('mapEnabled').checked = mapPrefs.enabled !== false;
-    for (const key of Object.keys(mapDefaults)) el(key).value = mapPrefs[key] || mapDefaults[key];
-    updateMapFields();
     if (state.wifiSettings) {
       el('wifiPrefs').hidden = true;
       const wifi = await api('/wifi');
@@ -444,7 +306,6 @@ async function selectTab(id,focusedContact) {
   if (id === 'terminal') el('cmd').focus();
 }
 tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
-document.addEventListener('visibilitychange', schedule);
 form('login',async () => {
   const credential = el('credential').value;
   el('credential').value = '';
@@ -595,91 +456,7 @@ form('term',async () => {
   if (!recallDepth && commandInput.value === cmd) commandInput.value = '';
   commandInput.focus();
 });
-bindChat();
-bindContactCard();
-let refreshMapPins, mapView;
-function closeMap() { refreshMapPins=mapView=null; el('mapHost').replaceChildren(); }
-function mapFeature(p) {
-  const {label,color} = deviceTypes[p.type] || deviceTypes[0];
-  return {type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},
-    properties:{id:p.id,name:p.name || p.id,type:label,color}};
-}
-async function showMap(gen,focusedContact) {
-  el('mapStatus').textContent = 'Loading contacts…';
-  if (focusedContact) mapFilters.reset();
-  const base = mapUrl('maplibreCdn',mapPrefs.maplibreCdn);
-  const frame = document.createElement('iframe');
-  frame.id='mapFrame'; frame.title='Map of contacts'; frame.setAttribute('sandbox','allow-scripts allow-popups');
-  const loaded = new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
-  frame.srcdoc='<!doctype html><html data-theme="'+mapScheme()+'"><meta charset="utf-8">'+el('mapDocument').innerHTML+'</html>';
-  el('mapHost').replaceChildren(frame);
-  await loaded;
-  if (generation !== gen) return;
-  updateMapStyle();
-
-  let contacts=focusedContact ? [focusedContact] : [], stored, initialized=false;
-  function renderPins() {
-    const features=contacts.filter(p=>mapFilters.matches(p)).map(mapFeature);
-    const message=initialized ? {type:'contacts',features} : {type:'init',base,...mapTheme(),features};
-    frame.contentWindow.postMessage(message,'*');
-    initialized=true;
-    if (stored!==undefined) el('mapStatus').textContent='Showing '+features.length+' node'+(features.length===1?'':'s')+' out of '+stored+' stored';
-  }
-  let pendingFocus;
-  mapView={
-    focus(p) {
-      if (!initialized || !contacts.some(c=>c.id===p.id && c.lat===p.lat && c.lon===p.lon && mapFilters.matches(c))) return false;
-      pendingFocus=p;
-      frame.contentWindow.postMessage({type:'focusPin',id:p.id},'*');
-      return true;
-    },
-    message(data) {
-      if (data?.type==='openContact') {
-        const p=contacts.find(c=>c.id===data.id && mapFilters.matches(c));
-        if (p) openContactCard(p);
-      } else if (data?.type==='missingPin' && pendingFocus && data.id===pendingFocus.id) {
-        action(()=>selectTab('map',pendingFocus));
-      }
-    },
-    update(id,contact,total) {
-      if (stored===undefined) return false;
-      contacts=contacts.filter(c=>c.id!==id);
-      if (contact && Number.isFinite(contact.lat) && Number.isFinite(contact.lon)) contacts.push(contact);
-      if (Number.isInteger(total)) stored=total;
-      renderPins(); return true;
-    }
-  };
-  refreshMapPins=()=>{if (initialized) renderPins();};
-  if (focusedContact) renderPins();
-  const located = [];
-  let next = 0;
-  do {
-    const page = await contactPage(next,{gps:true});
-    if (generation !== gen) return;
-    located.push(...page.contacts);
-    next = page.next;
-    if (next===-1) stored=page.total;
-  } while (next !== -1);
-  contacts=located;
-  renderPins();
-}
-window.addEventListener('message',event=>{
-  if (event.source && event.source===el('mapFrame')?.contentWindow) mapView?.message(event.data);
-});
-function updateMapFields() {
-  const hidden = el('mapSources').hidden = !el('mapEnabled').checked;
-  for (const key of Object.keys(mapDefaults)) el(key).disabled = hidden;
-}
-el('mapEnabled').onchange=updateMapFields;
-form('mapPrefs',async()=>{
-  const next={enabled:el('mapEnabled').checked};
-  for (const key of Object.keys(mapDefaults)) {
-    next[key] = mapUrl(key,next.enabled ? el(key).value.trim() : mapPrefs[key]);
-    el(key).value = next[key];
-  }
-  localStorage.setItem('contactMap',JSON.stringify(next)); mapPrefs=next;
-  syncSettingsVisibility(); el('notice').textContent='Map settings saved in this browser.';
-});
+window.socialViews?.bind();
 function showWifi(wifi) {
   el('ssid').value=el('ssid').defaultValue=wifi.ssid;
   el('idleMin').value=wifi.minutes; el('keepVolts').value=wifi.keepOnMv/1000;
@@ -698,15 +475,6 @@ for (const b of document.querySelectorAll('[data-advert]')) b.onclick=()=>action
   const {mode}=await api('/advert',{mode:b.dataset.advert});
   el('notice').textContent=(mode==='flood'?'Flood':'Zerohop')+' advert queued.';
 },b);
-const listFilters=bindNodeFilters('contactFilters',()=>{offset=0; return readContacts();});
-const mapFilters=bindNodeFilters('mapFilters',()=>refreshMapPins?.());
-for (const type of deviceTypes) {
-  const item=element('span',''), dot=document.createElement('i');
-  dot.style.setProperty('--pin',type.color);
-  item.append(dot,type.label);
-  el('mapKey').append(item);
-}
-el('more').onclick = () => action(readContacts,el('more'));
 api('/state').then(async data => {
   showState(data);
   let verdict;

@@ -295,6 +295,12 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
   return _prefs.multi_acks;
 }
 
+#if MESH_WEB
+void MyMesh::logRx(mesh::Packet* pkt, int, float) {
+  nodeweb::messages.heard(*pkt, getRTCClock()->getCurrentTime());
+}
+#endif
+
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
@@ -457,7 +463,7 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
   }
 #if MESH_WEB
   if (txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)
-    nodeweb::messages.addDirect(sender_timestamp, from, text);
+    nodeweb::messages.addDirect(sender_timestamp, from, text).received(pkt);
 #endif
   memcpy(&out_frame[i], from.id.pub_key, 6);
   i += 6; // just 6-byte prefix
@@ -581,7 +587,7 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
   uint8_t channel_idx = findChannelIdx(channel);
 #if MESH_WEB
   ChannelDetails source;
-  if (getChannel(channel_idx, source)) nodeweb::messages.addChannel(timestamp, source, text);
+  if (getChannel(channel_idx, source)) nodeweb::messages.addChannel(timestamp, source, text).received(pkt);
 #endif
   out_frame[i++] = channel_idx;
   uint8_t path_len = out_frame[i++] = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
@@ -1167,19 +1173,24 @@ void MyMesh::handleCmdFrame(size_t len) {
       text[tlen] = 0; // ensure null
       int result;
       uint32_t expected_ack;
+      ChatPacketHash* hash = nullptr;
+#if MESH_WEB
+      ChatPacketHash webHash;
+      if (!attempt) hash = &webHash;
+#endif
       if (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND) {
         msg_timestamp = getRTCClock()->getCurrentTimeUnique(); // Use node's RTC instead of app timestamp to avoid tripping replay protection
         result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
         expected_ack = 0; // no Ack expected
       } else {
-        result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
+        result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout, hash);
       }
       // TODO: add expected ACK to table
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
 #if MESH_WEB
-        if (txt_type == TXT_TYPE_PLAIN && !attempt) nodeweb::messages.addDirect(msg_timestamp, *recipient, text, true);
+        if (txt_type == TXT_TYPE_PLAIN && !attempt) nodeweb::messages.sent(nodeweb::messages.addDirect(msg_timestamp, *recipient, text, true), webHash, recipient->out_path_len);
 #endif
         if (expected_ack) {
           expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis(); // add to circular table
@@ -1212,10 +1223,16 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
     } else {
       ChannelDetails channel;
-      bool success = getChannel(channel_idx, channel);
-      if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
+      ChatPacketHash* hash = nullptr;
 #if MESH_WEB
-        nodeweb::messages.addChannel(msg_timestamp, channel, text, true, len - i);
+      ChatPacketHash webHash;
+      hash = &webHash;
+#endif
+      bool success = getChannel(channel_idx, channel);
+      if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i, hash)) {
+#if MESH_WEB
+        nodeweb::messages.sent(nodeweb::messages.addChannel(msg_timestamp, channel, text, true,
+            min((int)(len - i), (int)(MAX_TEXT_LEN - strlen(_prefs.node_name) - 2))), webHash);
 #endif
         writeOKFrame();
       } else {

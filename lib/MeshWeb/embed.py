@@ -1,7 +1,9 @@
 """Embed the console and its content-addressed wordmark in flash."""
 import gzip
 import hashlib
+import re
 import runpy
+from platformio.fs import match_src_files
 from pathlib import Path
 
 
@@ -27,7 +29,17 @@ logo_src = b'src="wordmark.svg"'
 if html.count(logo_src) != 1:
     raise ValueError("Expected one console wordmark")
 html = html.replace(logo_src, f'src="{logo_path}"'.encode())
-for asset in ("sha512crypt.js", "chat.js", "contact-card.js"):
+# Match actual entry points so custom environment names get the same role as their firmware.
+sources = match_src_files(env.subst("$PROJECT_SRC_DIR"), env.GetProjectOption("build_src_filter"), ["cpp"])
+social = any(Path(path).as_posix() in ("../examples/companion_radio/main.cpp",
+                                        "../examples/simple_room_server/main.cpp") for path in sources)
+assets = ["sha512crypt.js"]
+if social:
+    assets += ["chat.js", "contact-card.js", "contacts-map.js"]
+else:
+    html = re.sub(rb"<!-- social -->.*?<!-- /social -->|/\* social \*/.*?/\* /social \*/",
+                  b"", html, flags=re.S)
+for asset in assets:
     html = inline_script(html, asset)
 fallback = "vendor/noble-hashes/sha2.min.js"
 folder = Path(env.subst("$BUILD_DIR")) / "mesh-web"
