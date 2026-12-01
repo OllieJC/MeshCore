@@ -60,6 +60,14 @@ bool radio_init() {
   // Keep the PHY off until an Ethernet build starts the RMII clock.
   pinMode(ETH_PHY_POWER, OUTPUT);
   digitalWrite(ETH_PHY_POWER, LOW);
+#ifdef OLIMEX_WIO_RESET_GPIO
+  // Boot strapping has finished. Release the shared auto-program line after the pulse.
+  pinMode(OLIMEX_WIO_RESET_GPIO, OUTPUT_OPEN_DRAIN);
+  digitalWrite(OLIMEX_WIO_RESET_GPIO, LOW);
+  delay(2);
+  pinMode(OLIMEX_WIO_RESET_GPIO, INPUT_PULLUP);
+  delay(10);
+#endif
   rtc_clock.begin();
 #ifdef BLE_PIN_CODE
   // One phone connection leaves RAM for the mesh and Ethernet.

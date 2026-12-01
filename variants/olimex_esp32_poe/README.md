@@ -32,13 +32,23 @@ open. Keep the microSD slot empty because it shares the radio's SPI pins.
 | Wio signal | Olimex pin |
 | --- | --- |
 | SCK, MISO, MOSI, NSS | 14, 15, 2, 5 |
-| RST | ESP_EN (EXT1 pin 4) |
+| RST, repeater | GPIO0 (EXT1 pin 5) |
+| RST, companion targets | ESP_EN (EXT1 pin 4) |
 | BUSY, DIO1 | GPIO35, GPIO33 |
 | RF_SW (receive enable) | 32 |
 
-The Wio resets with the ESP32 when ESP_EN is pulled low. The firmware uses
-`RADIOLIB_NC` for the radio reset pin because there is no separate GPIO reset
-line. Leave any optional battery-sense jumper to GPIO35 open so the Wio can
+To update an existing repeater, power off both boards and move the Wio RST
+wire from EXT1 pin 4 to EXT1 pin 5. GPIO0 must be high when the ESP32 samples
+its boot pins for normal startup. After boot, the repeater pulls GPIO0 low
+for 2 ms, then releases it before initializing the radio. This also resets
+the Wio on a software reboot. The companion targets use the shared ESP_EN reset.
+
+To check the wiring after a repeater OTA update, run `ota result` and look for
+the new version and `radio transmit check passed`. For a USB install, run
+`reboot`, record `stats-packets`, send `advert.zerohop`, and check that
+`direct_tx` increases.
+
+Leave any optional battery-sense jumper to GPIO35 open so the Wio can
 drive BUSY. The repeater uses the UEXT UART for GPS with ESP32 RX on GPIO36
 and TX on GPIO4.
 
