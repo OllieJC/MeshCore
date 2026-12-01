@@ -129,10 +129,36 @@ void halt() {
 #ifdef ENABLE_WIFI_INTERFACE
   bool wifi_needs_reconnect = false;
   unsigned long last_wifi_reconnect_attempt = 0;
-  char wifi_ssid[33] = WIFI_SSID;   // replaced by stored prefs at boot, if set
-  char wifi_pwd[64] = WIFI_PWD;
   bool wifi_was_connected = false;
-  bool wifi_enabled = false;   // set at boot from prefs; false also when the effective SSID is blank
+  bool wifi_enabled = false;
+
+  void startWifi() {
+    const auto& prefs = the_mesh.getNodePrefs()->wifi;
+#ifdef ESP32
+    board.setInhibitSleep(true);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(prefs.network(), prefs.key());
+#else
+    WiFi.beginNoBlock(prefs.network(), prefs.key());
+#endif
+    last_wifi_reconnect_attempt = millis();
+    wifi_interface.begin(TCP_PORT);
+    wifi_interface.enable();
+    wifi_enabled = true;
+    stationIdle().activity(millis());
+  }
+
+  void stopWifi() {
+    wifi_interface.stop();
+#ifdef ESP32
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(true, false);
+    board.setInhibitSleep(false);
+#else
+    WiFi.disconnect(true);
+#endif
+    wifi_enabled = false;
+  }
 #endif
 
 void setup() {
@@ -215,18 +241,8 @@ void setup() {
 
 // add wifi interface
 #ifdef ENABLE_WIFI_INTERFACE
-  // use wifi ssid and password from prefs if ssid is not empty, otherwise use the build flag defaults
-  if (the_mesh.getNodePrefs()->wifi_ssid[0]) {
-    strcpy(wifi_ssid, the_mesh.getNodePrefs()->wifi_ssid);
-    strcpy(wifi_pwd, the_mesh.getNodePrefs()->wifi_pwd);
-  }
-  // only start wifi if enabled and ssid is not empty
-  wifi_enabled = the_mesh.getNodePrefs()->wifi_enabled;
-  if (wifi_enabled && wifi_ssid[0]) {
+  if (the_mesh.getNodePrefs()->wifi.enabled && the_mesh.getNodePrefs()->wifi.network()[0]) {
 #if defined(ESP32)
-    board.setInhibitSleep(true);   // prevent sleep when WiFi is active
-    WiFi.setAutoReconnect(true);
-
     WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info){
         if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
             WIFI_DEBUG_PRINTLN("WiFi disconnected (reason=%s). Flagging for reconnect...",
@@ -239,18 +255,7 @@ void setup() {
     });
 #endif
 
-    WIFI_DEBUG_PRINTLN("connecting to %s", wifi_ssid);
-
-#if defined(RP2040_PLATFORM)
-    // the join itself blocks inside the core (CYW43::begin busy-waits for the
-    // association), so every attempt stalls the mesh loop. beginNoBlock() only skips the
-    // extra DHCP wait. Give the first connect a full window, then bound the retries below.
-    WiFi.beginNoBlock(wifi_ssid, wifi_pwd);
-    last_wifi_reconnect_attempt = millis();   // let DHCP finish before the poll can retry
-#else
-    WiFi.begin(wifi_ssid, wifi_pwd);
-#endif
-    wifi_interface.begin(TCP_PORT);
+    startWifi();
     interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
   } else {
     WIFI_DEBUG_PRINTLN("wifi disabled");
@@ -315,6 +320,12 @@ void loop() {
   }
 
 #ifdef ENABLE_WIFI_INTERFACE
+  const auto& wifi = the_mesh.getNodePrefs()->wifi;
+  if (wifi.enabled && wifi.network()[0]) {
+    auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
+    if (change == WifiIdle::Sleep && wifi_enabled) stopWifi();
+    if (change == WifiIdle::Wake && !wifi_enabled) startWifi();
+  }
   if (wifi_enabled) {
     // RP2040 has no WiFi event callbacks, so poll the link state instead
   #if defined(RP2040_PLATFORM)
@@ -332,10 +343,10 @@ void loop() {
     // Safely attempt to reconnect if flagged. On RP2040 each attempt blocks the mesh loop
     // for up to WIFI_RETRY_TIMEOUT, so retry less often and cap how long a join may stall.
     if (wifi_needs_reconnect && (millis() - last_wifi_reconnect_attempt > WIFI_RETRY_INTERVAL)) {
-      WIFI_DEBUG_PRINTLN("Attempting manual WiFi reconnect to %s (status %d)...", wifi_ssid, WiFi.status());
+      WIFI_DEBUG_PRINTLN("Attempting manual WiFi reconnect to %s (status %d)...", wifi.network(), WiFi.status());
     #if defined(RP2040_PLATFORM)
         WiFi.setTimeout(WIFI_RETRY_TIMEOUT);
-        WiFi.beginNoBlock(wifi_ssid, wifi_pwd);   // no reconnect() on this platform
+        WiFi.beginNoBlock(wifi.network(), wifi.key());   // no reconnect() on this platform
     #else
         WiFi.disconnect();
         WiFi.reconnect();

@@ -32,7 +32,7 @@ protected:
   }
 
 public:
-  bool hasConnection() const { return _interfaceManager->isConnected(); }
+  bool hasConnection(InterfaceType type = InterfaceType::NONE) const { return _interfaceManager->isConnected(type); }
   uint16_t getBattMilliVolts() const { return _board->getBattMilliVolts(); }
   bool isBluetoothEnabled() const { return _interfaceManager->isBluetoothEnabled(); }
   void enableBluetooth() { _interfaceManager->enableBluetooth(); }

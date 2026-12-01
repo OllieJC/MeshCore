@@ -7,13 +7,13 @@
 <meta name="color-scheme" content="light dark">
 <title>MeshCore · Node console</title>
 <style>
-:root{color-scheme:light;--bg:#fff;--ink:#000;--quiet:#5c5c5c;--line:#c8c8c8;--wash:#f5f5f5}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}
+:root{color-scheme:light;--logo-invert:1;--bg:#fff;--ink:#000;--quiet:#5c5c5c;--line:#c8c8c8;--wash:#f5f5f5}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--logo-invert:0;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}}
+:root[data-theme=dark]{color-scheme:dark;--logo-invert:0;--bg:#000;--ink:#fff;--quiet:#aaa;--line:#454545;--wash:#141414}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,Arial,sans-serif}
 header,main{width:min(100% - 40px,980px);margin:auto}header{display:flex;align-items:center;gap:12px;height:74px;border-bottom:1px solid var(--ink)}
-.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;letter-spacing:-1px;margin-right:auto}
-svg{width:25px;height:25px;fill:currentColor}button,input,select{font:inherit;border:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--ink);padding:8px 12px;min-height:40px}
+.brand{margin-right:auto;filter:invert(var(--logo-invert))}
+button,input,select{font:inherit;border:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--ink);padding:8px 12px;min-height:40px}
 button{cursor:pointer;font-weight:550}button:hover{border-color:var(--ink)}button:disabled{opacity:.5;cursor:wait}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 main{padding:40px 0 65px}h1,h2,p{margin:0}h1{font-size:clamp(32px,6vw,58px);line-height:1.1;letter-spacing:-.055em;overflow-wrap:anywhere}
@@ -30,25 +30,66 @@ dt{color:var(--quiet)}dd{margin:0;text-align:right;font-variant-numeric:tabular-
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px;overflow:auto;background:var(--wash);padding:14px}
 #term input{font-family:monospace}.stack{display:grid;gap:12px}.record{display:grid;grid-template-columns:1fr auto}.record p{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere}.record small{overflow-wrap:anywhere}
 #notice{min-height:1.5em;margin:12px 0}#gate button{margin-top:15px}input[type=number]{max-width:110px}details{margin-top:16px}summary{cursor:pointer;font-weight:600}details form{margin-top:12px}
+.filterBar{flex-wrap:wrap;margin-bottom:14px}#contacts h2{margin:0}.nodeFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.nodeFilters select,.nodeFilters input{width:auto;height:40px}.nodeFilters input{width:12em}.nodeFilters button{height:40px}
+#people .record{row-gap:3px}#people strong{overflow-wrap:anywhere}#people .detail{grid-column:1/-1}#people a{color:var(--ink);margin-left:.65em;text-underline-offset:2px}
+@media(max-width:640px){.nodeFilters{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr)}.nodeFilters select,.nodeFilters input{width:100%}}
+#radio label{flex:none;min-width:0}#radio label:first-child{width:8em}#radio input{max-width:none}
+.adverts{margin:16px 0 0;padding:0;border:0;min-width:0}.adverts legend{padding:0;margin-bottom:6px;font-weight:550}.check{display:flex;align-items:center;gap:8px}.check input{width:auto;min-height:0}
+#mapHost,#mapFrame{background:var(--wash)}#mapFrame{display:block;width:100%;height:clamp(340px,62vh,700px);border:1px solid var(--line)}.hint{font-size:14px;color:var(--quiet);font-weight:400}
+#mapKey{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px;color:var(--quiet)}#mapKey span{display:inline-flex;align-items:center;gap:6px}#mapKey i{width:10px;height:10px;border-radius:50%;background:var(--pin)}
+.chatGrid{display:grid;grid-template-columns:minmax(225px,30%) minmax(0,1fr);gap:16px;align-items:start}
+#chatList,#chatThread{margin:0;display:flex;flex-direction:column;height:clamp(350px,62vh,680px)}
+.chatHead{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.chatHead h2{margin:0;overflow-wrap:anywhere}#chatBack{display:none}
+#chatList{overflow:auto}#channels{margin-top:12px;min-height:3em;overflow:auto}.threadChoice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;padding:9px 8px;border:0;border-top:1px solid var(--line)}.threadChoice strong,.threadChoice small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.threadChoice small{grid-column:1/-1;font-weight:400}.threadChoice[aria-current=true]{background:var(--wash);box-shadow:inset 3px 0 var(--ink)}
+#messages{flex:1;min-height:0;overflow:auto;padding:14px 0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;overflow-anchor:none}
+.bubble{max-width:86%;padding:7px 11px;background:var(--wash);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+.bubble.mine{align-self:flex-end;background:light-dark(#e2effb,#19344c)}.bubble p{white-space:pre-wrap}.bubble time{font-size:11px}.bubble strong{display:block;font-size:13px}
+#compose{display:flex;gap:8px;border-top:1px solid var(--line);padding-top:12px}#chatStorageNotice:not(:empty){margin-top:10px}
+@media(max-width:640px){.chatGrid{display:block}#chatBack{display:inline-block}#chat:not([data-view=thread]) #chatThread,#chat[data-view=thread] #chatList{display:none}#chatList,#chatThread{height:clamp(320px,65dvh,680px)}}
+.contactName,.cardLink{display:inline;min-height:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;text-align:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em}
+.mention{color:light-dark(#185486,#a9d9ff);font-weight:650;overflow-wrap:anywhere}.contactName{text-decoration-color:var(--line)}.contactName:hover,.contactName:focus-visible{text-decoration-color:currentColor}
+#contactCard{width:min(460px,calc(100% - 32px));max-height:85vh;padding:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);overflow:auto}
+#contactCard::backdrop{background:rgb(0 0 0 / 80%)}
+.cardHead{display:flex;align-items:start;gap:16px;margin-bottom:16px}.cardHead h2{flex:1;overflow-wrap:anywhere;margin:4px 0 0}.cardHead button{font-size:20px;line-height:1;width:40px;padding:0}
+#cardDetails dt{flex:none}#cardDetails dd{min-width:0;overflow-wrap:anywhere}.cardLink{margin-left:.6em}#cardStatus:not(:empty),#cardActions:not(:empty){margin-top:16px}
+@media(max-width:640px){#contactCard{position:fixed;inset:0;margin:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;padding:20px}}
 [hidden]{display:none!important}
-@media(max-width:640px){header,main{width:calc(100% - 28px)}header{height:62px;gap:6px}.grid{grid-template-columns:1fr}main{padding-top:28px}article{padding:16px}nav{margin-top:20px}nav button{padding:10px 9px}.brand{font-size:18px}header button{font-size:13px;padding:6px 8px}}
+@media(max-width:640px){header,main{width:calc(100% - 28px)}header{height:62px;gap:6px}.grid{grid-template-columns:1fr}main{padding-top:28px}article{padding:16px}nav{margin-top:20px}nav button{padding:10px 9px}header button{font-size:13px;padding:6px 8px}}
 </style>
 </head>
 <body>
-<header><div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h3v7H1zm5-8h3v15H6zm5-5h3v20h-3zm5 8h3v12h-3zm5 7h3v5h-3z"/></svg>MeshCore</div><button id="theme" type="button">Theme · Auto</button><button id="logout" hidden>Sign out</button></header>
+<header><img class="brand" src="wordmark.svg" alt="MeshCore" width="134" height="15"><button id="theme" type="button">Theme · Auto</button><button id="logout" hidden>Sign out</button></header>
 <main>
 <section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="15"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
-<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button></nav>
+<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
 <section id="overview">
-<div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form></article>
+<div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form><fieldset class="adverts"><legend>Advertise node to mesh</legend><div class="row"><button data-advert="zerohop">Advert zerohop</button><button data-advert="flood">Advert flood</button></div></fieldset></article>
 <article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
 <p style="margin-top:16px"><button id="refresh">Refresh readings</button></p></section>
-<section id="chat" hidden><div class="grid"><article><h2>Channels</h2><div id="channels"></div><details><summary>Join a channel</summary><form id="join" class="stack"><label>Channel name<input id="channelName" placeholder="#local" required maxlength="31"></label><label>Channel key (32 hex digits)<input id="channelKey" type="password" autocomplete="off" placeholder="Optional for #channels" pattern="[a-fA-F0-9]{32}" maxlength="32"></label><button>Join channel</button></form></details></article>
-<article><h2>Send to channel</h2><form id="compose" class="stack"><label>Channel<select id="target" required></select></label><label>Message<input id="message" required maxlength="158"></label><button class="primary">Send</button></form></article>
-<article class="wide"><h2>Recent messages</h2><div id="messages" aria-live="polite"></div></article></div></section>
-<section id="contacts" hidden><article><h2>Users and devices</h2><div id="people"></div><button id="more" hidden>Load more</button></article></section>
+<section id="chat" hidden><div class="chatGrid">
+<article id="chatList"><h2>Conversations</h2><input id="chatSearch" type="search" aria-label="Search conversations" placeholder="Search chats" autocomplete="off"><div id="channels"></div><details><summary>Join a channel</summary><form id="join" class="stack"><label>Channel name<input id="channelName" placeholder="#local" required maxlength="31"></label><label>Channel key (32 hex digits)<input id="channelKey" type="password" autocomplete="off" placeholder="Optional for #channels" pattern="[a-fA-F0-9]{32}" maxlength="32"></label><button>Join channel</button></form></details></article>
+<article id="chatThread"><div class="chatHead"><button id="chatBack" type="button">‹ Back</button><div><h2 id="chatTitle">Messages</h2><small id="chatKind"></small></div></div>
+<div id="messages" role="region" aria-label="Message history" tabindex="0"></div>
+<form id="compose" hidden><input id="message" aria-label="Message" placeholder="Send a message…" required maxlength="160" autocomplete="off"><button class="primary">Send</button></form></article>
+</div><p id="chatStorageNotice" class="muted" role="status"></p></section>
+<template id="filterFields"><select name="kind" aria-label="Device type"><option value="">All types</option></select>
+<input name="query" type="search" aria-label="Contact name" placeholder="Search names" autocomplete="off"><button type="submit">Search</button><button type="button" name="clear">Reset</button></template>
+<section id="contacts" hidden><article><div class="heading filterBar"><h2>Users and devices</h2><form id="contactFilters" class="nodeFilters" role="search" aria-label="Contacts"></form></div><div id="people"></div><button id="more" hidden>Load more</button></article></section>
+<section id="map" hidden><article><div class="heading filterBar"><p id="mapStatus" role="status"></p><form id="mapFilters" class="nodeFilters" role="search" aria-label="Map contacts"></form></div><div id="mapHost"></div><div id="mapKey" role="group" aria-label="Pin colours by device type"></div></article></section>
+<section id="settings" hidden><p id="noSettings" hidden>This build has no map or Wi-Fi settings.</p><div class="grid">
+<article id="mapSettings"><h2>Map</h2><form id="mapPrefs" class="stack"><label class="check"><input id="mapEnabled" type="checkbox">Show Map tab in this browser</label>
+<div id="mapSources" class="stack"><label>MapLibre CDN directory<input id="maplibreCdn" type="url" spellcheck="false"></label>
+<label>Light map style URL<input id="lightStyle" type="url" spellcheck="false"></label>
+<label>Dark map style URL<input id="darkStyle" type="url" spellcheck="false"></label></div><button>Save map settings</button></form></article>
+<article id="wifiSettings" hidden><h2>Wi-Fi</h2><form id="wifiPrefs" class="stack"><label>SSID<input id="ssid" maxlength="32" required autocomplete="off"></label>
+<label>New Wi-Fi password<input id="wifiKey" type="password" autocomplete="new-password" maxlength="63" minlength="8"><span class="hint">Leave blank to keep the saved password.</span></label><label class="check"><input id="openWifi" type="checkbox">Use an open network</label>
+<label>Idle timeout (minutes)<input id="idleMin" type="number" min="0" max="65535" step="1" required><span class="hint">0 keeps Wi-Fi on.</span></label>
+<label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article></div></section>
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
 <section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
 <article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
@@ -66,16 +107,124 @@ curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   -H "X-Firmware-SHA256: $sha" --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
+<dialog id="contactCard" aria-labelledby="cardTitle">
+<div class="cardHead"><h2 id="cardTitle"></h2><button id="cardClose" aria-label="Close contact card" autofocus>×</button></div>
+<dl id="cardDetails"></dl><p id="cardStatus" class="muted" role="status"></p><div id="cardActions" class="row"></div>
+</dialog>
+<template id="mapDocument"><style>:root{--paper:#fff;--ink:#171717;color-scheme:light}:root[data-theme=dark]{--paper:#141414;--ink:#eee;color-scheme:dark}html,body,#canvas{height:100%;margin:0;background:var(--paper)}body{font:14px system-ui}#canvas{color:#171717;color-scheme:light}#status{position:absolute;inset:0 auto auto 0;padding:.6em;background:var(--paper);color:var(--ink);z-index:1000}#status:empty{display:none}</style>
+<div id="canvas"></div><div id="status" role="status">Loading map…</div>
+<script>
+// The frame can receive a theme change while the contact list or map library is loading.
+window.addEventListener('message',e=>{
+  if (e.source===parent && e.data?.scheme) document.documentElement.dataset.theme=e.data.scheme;
+});
+window.addEventListener('message',async function init(event){
+  if (event.source !== parent || event.data?.type !== 'init') return;
+  window.removeEventListener('message',init);
+  const {base,features}=event.data;
+  const layer='meshcore-contacts';
+  let points={type:'FeatureCollection',features};
+  const status=document.getElementById('status');
+  let style=event.data.style, map;
+  window.addEventListener('message',e=>{
+    if (e.source!==parent) return;
+    if (e.data?.type==='focusPin') {
+      const pin=points.features.find(f=>f.properties.id===e.data.id);
+      if (pin && map?.getLayer(layer)) map.jumpTo({center:pin.geometry.coordinates,zoom:Math.max(13,map.getZoom())});
+      else parent.postMessage({type:'missingPin',id:e.data.id},'*');
+      return;
+    }
+    if (e.data?.type==='contacts') {
+      points={type:'FeatureCollection',features:e.data.features};
+      map?.getSource(layer)?.setData(points);
+      return;
+    }
+    if (e.data?.type!=='style' || style===e.data.style) return;
+    style=e.data.style;
+    if (map) {
+      status.textContent='Loading map…';
+      map.setStyle(style,{diff:false});
+    }
+  });
+  try {
+    const css=document.createElement('link');
+    css.rel='stylesheet'; css.crossOrigin='anonymous';
+    const styled=new Promise((resolve,reject)=>{css.onload=resolve;css.onerror=()=>reject(Error('MapLibre stylesheet failed to load.'));});
+    css.href=base+'maplibre-gl.css'; document.head.append(css);
+    const [gl]=await Promise.all([import(base+'maplibre-gl.mjs'),styled]);
+    const positions=features.map(f=>f.geometry.coordinates);
+    map=new gl.Map({container:'canvas',style,center:positions[0] || [0,0],zoom:positions.length?13:1});
+    if (positions.length>1) {
+      const bounds=new gl.LngLatBounds();
+      for (const point of positions) bounds.extend(point);
+      map.fitBounds(bounds,{padding:28,maxZoom:15,duration:0});
+    }
+    map.addControl(new gl.NavigationControl({showCompass:false}));
+    map.on('error',e=>{status.textContent='Map resource failed to load. '+e.error.message;});
+    map.on('style.load',()=>{
+      map.addSource(layer,{type:'geojson',data:points});
+      map.addLayer({id:layer,type:'circle',source:layer,paint:{'circle-radius':7,
+        'circle-color':['get','color'],'circle-stroke-color':'#fff','circle-stroke-width':2}});
+      status.textContent='';
+    });
+    map.on('mouseenter',layer,()=>{map.getCanvas().style.cursor='pointer';});
+    map.on('mouseleave',layer,()=>{map.getCanvas().style.cursor='';});
+    map.on('click',layer,e=>parent.postMessage({type:'openContact',id:e.features[0].properties.id},'*'));
+  } catch(e) {status.textContent='Map unavailable. '+e.message;}
+});
+</script></template>
 <script src="vendor/js-sha512/sha512.min.js"></script>
 <script src="sha512crypt.js"></script>
+<script src="chat.js"></script>
+<script src="contact-card.js"></script>
 <script src="vendor/js-sha256/sha256.min.js"></script>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[data-tab]')];
-let tab = 'overview', state, cursor = 0, offset = 0, poll = 0, generation = 0, sessionEpoch = 0;
+let tab = 'overview', state, offset = 0, poll = 0, generation = 0, sessionEpoch = 0;
+const mapDefaults = {
+  maplibreCdn:'https://unpkg.com/maplibre-gl@^6.20.0/dist/',
+  lightStyle:'https://tiles.openfreemap.org/styles/bright',
+  darkStyle:'https://tiles.openfreemap.org/styles/dark'
+};
+function readMapPrefs() {
+  try { return JSON.parse(localStorage.getItem('contactMap')) || {}; } catch { return {}; }
+}
+let mapPrefs = readMapPrefs();
+let contactRequest = 0;
+const contactPages = new Map();
+function mapUrl(key, value) {
+  const url = new URL(value || mapDefaults[key]);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+    throw Error('Enter an HTTP or HTTPS map URL without login credentials.');
+  if (key !== 'maplibreCdn') return url.href;
+  if (url.search || url.hash) throw Error('Enter a CDN directory URL without a query or fragment.');
+  return url.href.replace(/\/?$/, '/');
+}
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function mapScheme() {
+  const mode = document.documentElement.dataset.theme;
+  return mode==='auto' ? (systemDark.matches ? 'dark' : 'light') : mode;
+}
+function mapTheme() {
+  const scheme = mapScheme(), key = scheme==='dark' ? 'darkStyle' : 'lightStyle';
+  return {scheme,style:mapUrl(key,mapPrefs[key])};
+}
+function updateMapStyle() {
+  el('mapFrame')?.contentWindow.postMessage({type:'style',...mapTheme()},'*');
+}
+systemDark.addEventListener('change',updateMapStyle);
+function syncSettingsVisibility() {
+  const companion = state?.role === 'companion';
+  tabs.find(b=>b.dataset.tab==='map').hidden = !companion || mapPrefs.enabled === false;
+  el('noSettings').hidden = companion || state?.wifiSettings === true;
+  el('mapSettings').hidden = !companion;
+  el('wifiSettings').hidden = !state?.wifiSettings;
+}
 function theme(mode) {
   document.documentElement.dataset.theme = mode;
+  updateMapStyle();
   el('theme').textContent = 'Theme · ' + mode[0].toUpperCase() + mode.slice(1);
   try { localStorage.setItem('theme', mode); } catch {}
 }
@@ -89,10 +238,13 @@ function signedOut(options) {
   el('pinHint').hidden = options.bluetoothPinLogin !== true;
   sessionEpoch++; generation++;
   clearTimeout(poll);
-  state = null; cursor = offset = 0;
+  closeContactCard();
+  state = null; offset = 0; contactPages.clear(); clearChatSession();
+  listFilters.reset(); mapFilters.reset();
+  closeMap(); el('wifiPrefs').reset();
   el('app').hidden = el('logout').hidden = true;
   el('gate').hidden = false;
-  for (const id of ['history','messages','people','channels','target','sensors','stats','name','board','filter']) el(id).replaceChildren();
+  for (const id of ['history','people','sensors','stats','name','board','filter']) el(id).replaceChildren();
   for (const id of ['login','join','compose','term','radio']) el(id).reset();
   el('upload').reset(); el('upload').hidden = el('firmwareApi').hidden = true;
   el('buildInfo').replaceChildren(); el('uploadStatus').textContent = '';
@@ -104,7 +256,7 @@ async function api(path, data = {}, signal, headers = {}) {
   const result = await response.json();
   if (epoch !== sessionEpoch) throw Error('Session changed');
   if (response.status === 401 && path !== '/login') signedOut(result);
-  if (!response.ok) throw Error(result.error || 'Request failed');
+  if (!response.ok) throw Object.assign(Error(result.error || 'Request failed'),{status:response.status});
   return result;
 }
 async function action(fn, button) {
@@ -120,8 +272,8 @@ function element(tag, content) {
   const node = document.createElement(tag); node.textContent = content; return node;
 }
 function metric(list, key, value) {
-  const row = document.createElement('div');
-  row.append(element('dt',key),element('dd',value)); list.append(row);
+  const row = document.createElement('div'), detail = element('dd',value);
+  row.append(element('dt',key),detail); list.append(row); return detail;
 }
 function showState(data) {
   state = data;
@@ -149,51 +301,97 @@ function showState(data) {
     const value = typeof sensor.value === 'object' ? Object.entries(sensor.value).map(([k,v]) => k+' '+v).join(', ') : sensor.value;
     metric(el('sensors'),sensor.name.replaceAll('_',' ')+' · '+sensor.channel,value+(units[sensor.name] || ''));
   }
+  syncSettingsVisibility();
   for (const b of tabs.filter(b => ['chat','contacts'].includes(b.dataset.tab))) b.hidden = data.role !== 'companion';
 }
-function channels(data) {
-  const select = el('target'), previous = select.value;
-  el('channels').replaceChildren(); select.replaceChildren();
-  for (const ch of data.channels) {
-    el('channels').append(element('div',ch.name));
-    select.add(new Option(ch.name,ch.id));
+const deviceTypes = [
+  {label:'Device',color:'#667085'},
+  {label:'User',plural:'Users',color:'#0072b2'},
+  {label:'Repeater',plural:'Repeaters',color:'#d55e00'},
+  {label:'Room server',plural:'Room servers',color:'#9954a5'},
+  {label:'Sensor',plural:'Sensors',color:'#008562'}
+];
+function bindNodeFilters(id,onChange) {
+  const form = el(id);
+  form.append(el('filterFields').content.cloneNode(true));
+  const {kind,query,clear} = form.elements;
+  for (const [i,type] of deviceTypes.entries()) if (type.plural) kind.add(new Option(type.plural,i));
+  kind.add(new Option('Favourites','fav'),1);
+  const filters = {
+    kind:'', name:'',
+    matches(p) {
+      const selected = this.kind==='fav' ? p.favourite : !this.kind || Number(this.kind)===p.type;
+      return selected && (!this.name || (p.name || '').toLowerCase().includes(this.name));
+    },
+    reset() { form.reset(); this.kind=''; this.name=''; }
+  };
+  function apply() {
+    filters.kind=kind.value; filters.name=query.value.trim().toLowerCase();
+    action(onChange);
   }
-  if ([...select.options].some(o => o.value === previous)) select.value = previous;
-  if (!data.channels.length) el('channels').textContent = 'No channels joined.';
+  form.onsubmit=e=>{e.preventDefault(); apply();};
+  kind.onchange=apply;
+  clear.onclick=()=>{filters.reset(); action(onChange);};
+  return filters;
 }
-function messages(data) {
-  // Network responses can complete in a different order from their requests.
-  const first = data.cursor - data.messages.length;
-  if (data.cursor < cursor) return;
-  for (const [i,msg] of data.messages.entries()) {
-    if (first + i < cursor) continue;
-    const row = document.createElement('div'); row.className = 'record';
-    row.append(element('strong',(msg.sent ? 'You → ' : '')+msg.source),element('time',new Date(msg.time*1000).toLocaleTimeString()),element('p',msg.text));
-    el('messages').append(row);
+function contactRow(p) {
+  const row = document.createElement('div'); row.className = 'record';
+  const hash = element('small',p.id); hash.className = 'detail';
+  const name = document.createElement('strong'); name.append(contactName(p));
+  row.append(name,element('small',(deviceTypes[p.type] || deviceTypes[0]).label),hash);
+  if (canOpenChat(p)) {
+    const link = element('a','Message'); link.href = '#chat';
+    link.onclick = event => { event.preventDefault(); action(()=>selectTab('chat',p)); };
+    hash.append(link);
   }
-  cursor = data.cursor;
-  while (el('messages').children.length > 50) el('messages').firstElementChild.remove();
-  if (!el('messages').children.length) el('messages').textContent = 'No messages received.';
-  else if (el('messages').firstChild.nodeType === Node.TEXT_NODE) el('messages').firstChild.remove();
+  if (Number.isFinite(p.lat) && Number.isFinite(p.lon)) {
+    const location = element('small',p.lat.toFixed(6)+', '+p.lon.toFixed(6));
+    location.className = 'detail';
+    if (mapPrefs.enabled !== false) {
+      const link = element('a','Open in map'); link.href = '#map';
+      link.onclick = event => {
+        event.preventDefault();
+        action(()=>selectTab('map',p));
+        tabs.find(b=>b.dataset.tab==='map').focus();
+      };
+      location.append(link);
+    }
+    row.append(location);
+  }
+  return row;
+}
+async function contactPage(start,filters) {
+  const page = await api('/contacts',{offset:start,...filters});
+  if (page.next !== -1 && page.next <= start) throw Error('Invalid contacts cursor');
+  return page;
 }
 async function readContacts() {
-  const page = await api('/contacts',{offset});
-  if (!state || tab !== 'contacts') return;
-  if (!offset) el('people').replaceChildren();
-  for (const p of page.contacts) {
-    const row = document.createElement('div'); row.className = 'record';
-    row.append(element('strong',p.name),element('small',['Device','User','Repeater','Room server','Sensor'][p.type] || 'Device'),element('small',p.id));
-    el('people').append(row);
-  }
-  if (!el('people').children.length) el('people').textContent = 'No contacts saved.';
-  offset = page.next; el('more').hidden = offset < 0;
+  const seq = ++contactRequest, gen = generation;
+  const kind = listFilters.kind, filters = kind==='fav' ? {favourite:true} : kind ? {type:Number(kind)} : {};
+  const list = el('people');
+  el('more').hidden = true;
+  if (!offset) list.textContent = 'Loading contacts…';
+  do {
+    const key = kind+':'+offset;
+    const page = contactPages.get(key) || await contactPage(offset,filters);
+    if (generation !== gen || seq !== contactRequest) return;
+    contactPages.set(key,page);
+    const matches = page.contacts.filter(p=>listFilters.matches(p));
+    if (matches.length) {
+      if (!list.children.length) list.replaceChildren();
+      list.append(...matches.map(contactRow));
+    }
+    offset = page.next;
+  } while (listFilters.name && offset !== -1);
+  if (!list.children.length) list.textContent = 'No matching contacts.';
+  el('more').hidden = offset === -1;
 }
 function schedule() {
   clearTimeout(poll);
   if (tab !== 'chat' || document.hidden || !state) return;
   const gen = generation;
   poll = setTimeout(async () => {
-    await action(async () => { const data = await api('/messages',{since:cursor}); if (generation === gen) messages(data); });
+    await action(async () => { const data = await api('/messages',chatCursor()); if (generation === gen) receiveChat(data); });
     if (generation === gen) schedule();
   },12000);
 }
@@ -209,7 +407,8 @@ function showFirmware(info) {
   el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
   el('uploadNode').textContent = 'node=' + "'" + location.origin.replaceAll("'", "'\\''") + "'";
 }
-async function selectTab(id) {
+async function selectTab(id,focusedContact) {
+  closeMap(); contactPages.clear(); el('wifiKey').value = '';
   tab = id; const gen = ++generation; clearTimeout(poll);
   for (const b of tabs) {
     const active = b.dataset.tab === id;
@@ -217,10 +416,27 @@ async function selectTab(id) {
     if (active) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   }
   if (id === 'chat') {
-    const data = await api('/chat',{since:cursor});
-    if (generation === gen) { channels(data); messages(data); schedule(); }
+    openChat(focusedContact);
+    try {
+      const data = await api('/chat',chatCursor());
+      if (generation === gen) receiveChat(data);
+    } finally { if (generation === gen) schedule(); }
   }
   if (id === 'contacts') { offset = 0; await readContacts(); }
+  if (id === 'map') {
+    try { await showMap(gen,focusedContact); } catch (error) { if (gen === generation) el('mapStatus').textContent=error.message; }
+  }
+  if (id === 'settings') {
+    el('mapEnabled').checked = mapPrefs.enabled !== false;
+    for (const key of Object.keys(mapDefaults)) el(key).value = mapPrefs[key] || mapDefaults[key];
+    updateMapFields();
+    if (state.wifiSettings) {
+      el('wifiPrefs').hidden = true;
+      const wifi = await api('/wifi');
+      if (generation !== gen) return;
+      showWifi(wifi); el('wifiPrefs').hidden = false;
+    }
+  }
   if (id === 'firmware') {
     const info = await api('/firmware');
     if (generation !== gen) return;
@@ -238,38 +454,51 @@ form('login',async () => {
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
 el('refresh').onclick = () => action(async () => showState(await api('/state')),el('refresh'));
-async function checkInstalledImage(digest, epoch, repeater) {
+function reloadFirmwareConsole(info, message) {
+  if (info.bootId !== undefined) {
+    try { sessionStorage.setItem('webOtaResult',message); } catch {}
+  }
+  location.reload();
+}
+async function checkInstalledImage(digest, epoch, repeater, before, receipt) {
   const status = el('uploadStatus');
   const start = Date.now();
   while (Date.now() - start < 90000) {
     await new Promise(resolve => setTimeout(resolve,4000));
     if (sessionEpoch !== epoch) return;
+    if (receipt.error) throw receipt.error;
+    // Let the single HTTP listener finish the upload before asking which image returned.
+    if (!receipt.ack && !receipt.lost && Date.now()-start < 12000) continue;
     try {
       const info = await api('/firmware',{},AbortSignal.timeout(4000));
+      if (receipt.error) continue;
+      if (info.bootId !== undefined && info.bootId === before.bootId) continue;
+      if (!receipt.ack && info.bootId === before.bootId && info.version === before.version && info.built === before.built) continue;
       showFirmware(info);
       if (info.bootCheckPending) {
         status.textContent = info.version+' booted. Waiting for its radio transmit check…';
         continue;
       }
       if (!repeater) {
-        status.textContent = 'The node is back online and reports version '+info.version+'.';
+        reloadFirmwareConsole(info,'The node is back online and reports version '+info.version+'.');
         return;
       }
-      // Older firmware can identify its image but cannot report a boot verdict.
-      // Give its 15-second probe deadline time to expire before reporting back.
+      // Older repeater images expose their checksum before the boot probe finishes.
       if (info.bootCheckPending === undefined && Date.now()-start < 25000) continue;
       const data = await api('',{commands:['ota status']},AbortSignal.timeout(4000));
       const sha = /\bsha=([0-9a-f]{16})\b/i.exec(data.replies[0])?.[1].toLowerCase();
       const running = 'Running '+info.version+'.';
       if (!sha || /^0+$/.test(sha)) status.textContent = running+' The running image checksum is unavailable.';
-      else if (digest.startsWith(sha)) status.textContent = 'The uploaded image is running ('+info.version+').';
+      else if (digest.startsWith(sha)) reloadFirmwareConsole(info,'The uploaded image is running ('+info.version+').');
       else status.textContent = 'The uploaded image is not running. '+running+' '+(info.lastUpdate || 'This firmware has no recorded rollback reason.');
       return;
-    } catch {
+    } catch (error) {
+      if (error.status===401) { location.reload(); return; }
       if (sessionEpoch !== epoch) return;
     }
   }
-  status.textContent = 'Could not confirm the installed image. Reopen Firmware when the node is reachable.';
+  if (receipt.error) throw receipt.error;
+  status.textContent = 'Could not confirm the restart. Reload the console when the node is reachable and check Firmware.';
 }
 form('upload',async () => {
   const picker = el('image'), file = picker.files[0], status = el('uploadStatus');
@@ -277,29 +506,54 @@ form('upload',async () => {
   if (!file.name.toLowerCase().endsWith('.bin') || /-merged\.bin$/i.test(file.name)) throw Error('Choose the application .bin for '+picker.dataset.target+'.');
   if (!confirm('Install '+file.name+' on '+state.name+' and reboot?')) return;
   const epoch = sessionEpoch, repeater = state.role === 'repeater';
-  status.textContent = 'Calculating checksum…';
-  const digest = sha256(await file.arrayBuffer());
-  await new Promise((resolve,reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST','/api/firmware/upload');
-    xhr.setRequestHeader('Content-Type','application/octet-stream');
-    xhr.setRequestHeader('X-Firmware-SHA256',digest);
-    xhr.upload.onprogress = e => {
-      status.textContent = e.loaded === file.size ? 'Verifying image…' : 'Uploading '+Math.floor(100*e.loaded/file.size)+'%';
-    };
-    xhr.onerror = () => reject(Error('Connection lost. Reconnect and check the installed version.'));
-    xhr.onload = () => {
-      let result = {}; try { result = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status === 401) signedOut(result);
-      if (xhr.status !== 200 || !result.rebooting) reject(Error(result.error || 'Update failed'));
-      else resolve();
-    };
-    xhr.send(file);
-  }).catch(error => { status.textContent = ''; throw error; });
-  if (epoch !== sessionEpoch) return;
-  el('upload').reset();
-  status.textContent = 'Upload verified. Waiting for the node to reboot…';
-  await checkInstalledImage(digest,epoch,repeater);
+  const receipt = {ack:false,lost:false,error:null};
+  try {
+    status.textContent = 'Calculating checksum…';
+    const digest = sha256(await file.arrayBuffer());
+    if (epoch !== sessionEpoch) return;
+    status.textContent = 'Checking the running firmware…';
+    const before = await api('/firmware',{},AbortSignal.timeout(8000));
+    if (epoch !== sessionEpoch) return;
+    await new Promise((resolve,reject) => {
+      const xhr = new XMLHttpRequest();
+      let sent = false;
+      function fail(message) { receipt.error=Error(message); reject(receipt.error); }
+      xhr.open('POST','/api/firmware/upload');
+      xhr.timeout = 610000;
+      xhr.setRequestHeader('Content-Type','application/octet-stream');
+      xhr.setRequestHeader('X-Firmware-SHA256',digest);
+      xhr.upload.onprogress = e => {
+        if (epoch === sessionEpoch) status.textContent = 'Uploading '+Math.floor(100*e.loaded/file.size)+'%';
+        if (e.loaded === file.size) sent=true;
+      };
+      xhr.upload.onload = () => {
+        sent=true;
+        if (epoch === sessionEpoch) status.textContent='Upload sent. Waiting for device verification…';
+        resolve();
+      };
+      xhr.onerror = xhr.ontimeout = () => {
+        if (!sent) { fail('Upload interrupted. Reconnect and check Firmware.'); return; }
+        receipt.lost=true;
+        if (epoch === sessionEpoch) status.textContent='Upload reply lost. Checking which firmware is running…';
+        resolve();
+      };
+      xhr.onload = () => {
+        let result = {}; try { result=JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status === 401 && epoch === sessionEpoch) signedOut(result);
+        if (xhr.status !== 200 || !result.rebooting) { fail(result.error || 'Update failed'); return; }
+        receipt.ack=true;
+        if (epoch === sessionEpoch) status.textContent='Upload verified. Waiting for the node to reboot…';
+        resolve();
+      };
+      xhr.send(file);
+    });
+    if (epoch !== sessionEpoch) return;
+    el('upload').reset();
+    await checkInstalledImage(digest,epoch,repeater,before,receipt);
+  } catch (error) {
+    if (epoch === sessionEpoch) status.textContent='';
+    throw error;
+  }
 });
 form('radio',async () => {
   const commands = [];
@@ -311,15 +565,134 @@ form('radio',async () => {
 });
 form('term',async () => {
   const cmd = el('cmd').value;
+  const changingPassword = /^ *(?:.{1,2}\|)?password /.test(cmd);
+  if (changingPassword) el('cmd').value = '';
   const data = await api('',{commands:[cmd]});
   const log = el('history');
-  log.textContent = (log.textContent+'$ '+cmd+'\n'+(data.replies[0] || '(no reply)')+'\n').slice(-12000);
+  const reply = data.replies[0] || '(no reply)';
+  const result = changingPassword && /^(?:.{1,2}\|)?password now: /.test(reply) ? 'OK' : reply;
+  log.textContent = (log.textContent+'$ '+(changingPassword ? 'password [hidden]' : cmd)+'\n'+result+'\n').slice(-12000);
   log.scrollTop = log.scrollHeight; el('cmd').value = ''; el('cmd').focus();
 });
-form('join',async () => { channels(await api('/join',{name:el('channelName').value,key:el('channelKey').value})); el('join').reset(); });
-form('compose',async () => { messages(await api('/send',{channel:Number(el('target').value),text:el('message').value,since:cursor})); el('message').value = ''; });
+bindChat();
+bindContactCard();
+let refreshMapPins, mapView;
+function closeMap() { refreshMapPins=mapView=null; el('mapHost').replaceChildren(); }
+function mapFeature(p) {
+  const {label,color} = deviceTypes[p.type] || deviceTypes[0];
+  return {type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},
+    properties:{id:p.id,name:p.name || p.id,type:label,color}};
+}
+async function showMap(gen,focusedContact) {
+  el('mapStatus').textContent = 'Loading contacts…';
+  if (focusedContact) mapFilters.reset();
+  const base = mapUrl('maplibreCdn',mapPrefs.maplibreCdn);
+  const frame = document.createElement('iframe');
+  frame.id='mapFrame'; frame.title='Map of contacts'; frame.setAttribute('sandbox','allow-scripts allow-popups');
+  const loaded = new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+  frame.srcdoc='<!doctype html><html data-theme="'+mapScheme()+'"><meta charset="utf-8">'+el('mapDocument').innerHTML+'</html>';
+  el('mapHost').replaceChildren(frame);
+  await loaded;
+  if (generation !== gen) return;
+  updateMapStyle();
+
+  let contacts=focusedContact ? [focusedContact] : [], stored, initialized=false;
+  function renderPins() {
+    const features=contacts.filter(p=>mapFilters.matches(p)).map(mapFeature);
+    const message=initialized ? {type:'contacts',features} : {type:'init',base,...mapTheme(),features};
+    frame.contentWindow.postMessage(message,'*');
+    initialized=true;
+    if (stored!==undefined) el('mapStatus').textContent='Showing '+features.length+' node'+(features.length===1?'':'s')+' out of '+stored+' stored';
+  }
+  let pendingFocus;
+  mapView={
+    focus(p) {
+      if (!initialized || !contacts.some(c=>c.id===p.id && c.lat===p.lat && c.lon===p.lon && mapFilters.matches(c))) return false;
+      pendingFocus=p;
+      frame.contentWindow.postMessage({type:'focusPin',id:p.id},'*');
+      return true;
+    },
+    message(data) {
+      if (data?.type==='openContact') {
+        const p=contacts.find(c=>c.id===data.id && mapFilters.matches(c));
+        if (p) openContactCard(p);
+      } else if (data?.type==='missingPin' && pendingFocus && data.id===pendingFocus.id) {
+        action(()=>selectTab('map',pendingFocus));
+      }
+    },
+    update(id,contact,total) {
+      if (stored===undefined) return false;
+      contacts=contacts.filter(c=>c.id!==id);
+      if (contact && Number.isFinite(contact.lat) && Number.isFinite(contact.lon)) contacts.push(contact);
+      if (Number.isInteger(total)) stored=total;
+      renderPins(); return true;
+    }
+  };
+  refreshMapPins=()=>{if (initialized) renderPins();};
+  if (focusedContact) renderPins();
+  const located = [];
+  let next = 0;
+  do {
+    const page = await contactPage(next,{gps:true});
+    if (generation !== gen) return;
+    located.push(...page.contacts);
+    next = page.next;
+    if (next===-1) stored=page.total;
+  } while (next !== -1);
+  contacts=located;
+  renderPins();
+}
+window.addEventListener('message',event=>{
+  if (event.source && event.source===el('mapFrame')?.contentWindow) mapView?.message(event.data);
+});
+function updateMapFields() {
+  const hidden = el('mapSources').hidden = !el('mapEnabled').checked;
+  for (const key of Object.keys(mapDefaults)) el(key).disabled = hidden;
+}
+el('mapEnabled').onchange=updateMapFields;
+form('mapPrefs',async()=>{
+  const next={enabled:el('mapEnabled').checked};
+  for (const key of Object.keys(mapDefaults)) {
+    next[key] = mapUrl(key,next.enabled ? el(key).value.trim() : mapPrefs[key]);
+    el(key).value = next[key];
+  }
+  localStorage.setItem('contactMap',JSON.stringify(next)); mapPrefs=next;
+  syncSettingsVisibility(); el('notice').textContent='Map settings saved in this browser.';
+});
+function showWifi(wifi) {
+  el('ssid').value=el('ssid').defaultValue=wifi.ssid;
+  el('idleMin').value=wifi.minutes; el('keepVolts').value=wifi.keepOnMv/1000;
+  el('openWifi').checked=false; el('wifiKey').value=''; el('wifiKey').disabled=false;
+}
+el('openWifi').onchange=()=>{el('wifiKey').disabled=el('openWifi').checked;};
+form('wifiPrefs',async()=>{
+  const data={minutes:Number(el('idleMin').value),keepOnMv:Math.round(Number(el('keepVolts').value)*1000)};
+  if (el('ssid').value!==el('ssid').defaultValue) data.ssid=el('ssid').value;
+  if (el('openWifi').checked) data.password='';
+  else if (el('wifiKey').value) data.password=el('wifiKey').value;
+  const wifi=await api('/wifi',data); showWifi(wifi);
+  el('notice').textContent=(data.ssid!==undefined || data.password!==undefined)?'Wi-Fi settings saved. Restart to use the saved network.':'Wi-Fi power settings saved.';
+});
+for (const b of document.querySelectorAll('[data-advert]')) b.onclick=()=>action(async()=>{
+  const {mode}=await api('/advert',{mode:b.dataset.advert});
+  el('notice').textContent=(mode==='flood'?'Flood':'Zerohop')+' advert queued.';
+},b);
+const listFilters=bindNodeFilters('contactFilters',()=>{offset=0; return readContacts();});
+const mapFilters=bindNodeFilters('mapFilters',()=>refreshMapPins?.());
+for (const type of deviceTypes) {
+  const item=element('span',''), dot=document.createElement('i');
+  dot.style.setProperty('--pin',type.color);
+  item.append(dot,type.label);
+  el('mapKey').append(item);
+}
 el('more').onclick = () => action(readContacts,el('more'));
-api('/state').then(data => { showState(data); selectTab('overview'); }).catch(error => { if (error.message !== 'Sign in to continue') el('notice').textContent = error.message; });
+api('/state').then(async data => {
+  showState(data);
+  let verdict;
+  try { verdict=sessionStorage.getItem('webOtaResult'); sessionStorage.removeItem('webOtaResult'); } catch {}
+  await selectTab(verdict ? 'firmware' : 'overview');
+  if (verdict) el('uploadStatus').textContent=verdict;
+}).catch(error => { if (error.message !== 'Sign in to continue') el('notice').textContent = error.message; });
 </script>
 </body>
 </html>

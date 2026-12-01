@@ -8,22 +8,9 @@
 #include <Mesh.h>
 #if MESH_WEB
 #include "../network_console/WebMessages.h"
-#include <helpers/MultiSerialInterface.h>
+#include "AdminPassword.h"
 extern MultiSerialInterface interface_manager;
 
-// Same persisted admin credential as the server roles. Provision only from USB.
-static bool setLocalPassword(MyMesh& mesh, const char* cmd, char* reply) {
-  if (strncmp(cmd, "password ", 9)) return false;
-  auto prefs = mesh.getNodePrefs();
-  if (!cmd[9] || strlen(cmd + 9) >= sizeof(prefs->password)) {
-    strcpy(reply, "Error: enter 1 to 15 bytes");
-  } else {
-    strcpy(prefs->password, cmd + 9);
-    mesh.savePrefs();
-    strcpy(reply, "OK");
-  }
-  return true;
-}
 #endif
 
 #define CMD_APP_START                 1
@@ -470,7 +457,7 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
   }
 #if MESH_WEB
   if (txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)
-    nodeweb::messages.add(sender_timestamp, from.name, text);
+    nodeweb::messages.addDirect(sender_timestamp, from, text);
 #endif
   memcpy(&out_frame[i], from.id.pub_key, 6);
   i += 6; // just 6-byte prefix
@@ -594,7 +581,7 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
   uint8_t channel_idx = findChannelIdx(channel);
 #if MESH_WEB
   ChannelDetails source;
-  if (getChannel(channel_idx, source)) nodeweb::messages.add(timestamp, source.name, text);
+  if (getChannel(channel_idx, source)) nodeweb::messages.addChannel(timestamp, source, text);
 #endif
   out_frame[i++] = channel_idx;
   uint8_t path_len = out_frame[i++] = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
@@ -1152,11 +1139,11 @@ void MyMesh::handleCmdFrame(size_t len) {
 
     reply_buf[0] = 0;
 #if MESH_WEB
-    bool provisioned = interface_manager.lastInput() == InterfaceType::USB && setLocalPassword(*this, text, reply_buf);
+    const bool allowPassword = canSetAdminPassword(interface_manager.lastInput());
 #else
-    bool provisioned = false;
+    const bool allowPassword = false;
 #endif
-    if (!provisioned && !handleCommand(text, 0, reply_buf)) {
+    if (!handleCommand(text, 0, reply_buf, allowPassword)) {
       strcat(reply_buf, "Unknown command");   // reply_buf may have cmd prefix from 'text'
     }
     out_frame[0] = RESP_CODE_CLI_REPLY;
@@ -1192,7 +1179,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
 #if MESH_WEB
-        if (txt_type == TXT_TYPE_PLAIN && !attempt) nodeweb::messages.add(msg_timestamp, recipient->name, text, true);
+        if (txt_type == TXT_TYPE_PLAIN && !attempt) nodeweb::messages.addDirect(msg_timestamp, *recipient, text, true);
 #endif
         if (expected_ack) {
           expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis(); // add to circular table
@@ -1228,7 +1215,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       bool success = getChannel(channel_idx, channel);
       if (success && sendGroupMessage(msg_timestamp, channel.channel, _prefs.node_name, text, len - i)) {
 #if MESH_WEB
-        nodeweb::messages.add(msg_timestamp, channel.name, text, true, len - i);
+        nodeweb::messages.addChannel(msg_timestamp, channel, text, true, len - i);
 #endif
         writeOKFrame();
       } else {
@@ -1335,21 +1322,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
     }
   } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {
-    mesh::Packet* pkt;
-    if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
-      pkt = createSelfAdvert(_prefs.node_name);
-    } else {
-      pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
-    }
-    if (pkt) {
-      if (len >= 2 && cmd_frame[1] == 1) { // optional param (1 = flood, 0 = zero hop)
-        unsigned long delay_millis = 0;
-        TransportKey default_scope;
-        memcpy(&default_scope.key, _prefs.default_scope_key, sizeof(default_scope.key));
-        sendFloodScoped(default_scope, pkt, delay_millis);
-      } else {
-        sendZeroHop(pkt);
-      }
+    if (advert(len >= 2 && cmd_frame[1] == 1)) {
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_TABLE_FULL);
@@ -1388,10 +1361,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
   } else if (cmd_frame[0] == CMD_REMOVE_CONTACT) {
     uint8_t *pub_key = &cmd_frame[1];
-    ContactInfo *recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
-    if (recipient && removeContact(*recipient)) {
-      _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+    if (deleteContactByKey(pub_key)) {
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // not found, or unable to remove
@@ -2106,6 +2076,23 @@ static bool save_filter(const ContactInfo& c) {
   return c.type != ADV_TYPE_NONE;   // don't save the transient/anon entries
 }
 
+bool MyMesh::deleteContactByKey(const uint8_t* pub_key) {
+  ContactInfo* contact = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!contact || !removeContact(*contact)) return false;
+  _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  return true;
+}
+
+#if MESH_WEB
+void MyMesh::setContactFavourite(ContactInfo& contact, bool favourite) {
+  if (contact.isFav() == favourite) return;
+  contact.flags = (contact.flags & ~1) | favourite;
+  contact.lastmod = getRTCClock()->getCurrentTimeUnique();
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+}
+#endif
+
 void MyMesh::saveContacts() {
   _store->saveContacts(this, save_filter);
 }
@@ -2116,7 +2103,7 @@ void MyMesh::enterCLIRescue() {
   Serial.println("========= CLI Rescue =========");
 }
 
-bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char* reply, bool allowPassword) {
   while (*command == ' ') command++; // skip leading spaces
 
   if (strlen(command) > 4 && command[2] == '|') { // optional prefix (for companion radio CLI)
@@ -2126,6 +2113,9 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     command += 3;
   }
 
+#if MESH_WEB
+  if (allowPassword && handleAdminPassword(*this, command, reply)) return true;
+#endif
   if (_prefs.getRadioPrefs()->handleCommand(command, sender_timestamp, reply)) {  // is radio CLI command?
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
     return true;
@@ -2170,41 +2160,46 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
 #ifdef ENABLE_WIFI_INTERFACE
+  if (!strcmp(command, "wifi wake")) {
+    stationIdle().wake(millis());
+    strcpy(reply, "OK - requested Wi-Fi wake");
+    return true;
+  }
   if (memcmp(command, "set wifi.ssid ", 14) == 0) {
-    StrHelper::strncpy(_prefs.wifi_ssid, &command[14], sizeof(_prefs.wifi_ssid));
+    StrHelper::strncpy(_prefs.wifi.ssid, &command[14], sizeof(_prefs.wifi.ssid));
     savePrefs();
-    sprintf(reply, "> wifi.ssid is now %s (set wifi.pwd too, then reboot)", _prefs.wifi_ssid);
+    sprintf(reply, "> wifi.ssid is now %s (set wifi.pwd too, then reboot)", _prefs.wifi.ssid);
     return true;
   }
   if (memcmp(command, "set wifi.pwd ", 13) == 0) {
-    StrHelper::strncpy(_prefs.wifi_pwd, &command[13], sizeof(_prefs.wifi_pwd));
+    StrHelper::strncpy(_prefs.wifi.password, &command[13], sizeof(_prefs.wifi.password));
     savePrefs();
     strcpy(reply, "> wifi.pwd updated (reboot to apply)");
     return true;
   }
   if (strcmp(command, "get wifi.pwd") == 0) {
-    sprintf(reply, "> %s", _prefs.wifi_pwd);
+    sprintf(reply, "> %s", _prefs.wifi.password);
     return true;
   }
   if (strcmp(command, "set wifi.clear") == 0) {
-    _prefs.wifi_ssid[0] = 0;
-    _prefs.wifi_pwd[0] = 0;
+    _prefs.wifi.ssid[0] = 0;
+    _prefs.wifi.password[0] = 0;
     savePrefs();
     strcpy(reply, "> wifi config cleared (reboot to apply)");
     return true;
   }
   if (strcmp(command, "get wifi.ssid") == 0) {
-    sprintf(reply, "> %s", _prefs.getWifiSSID()[0] ? _prefs.getWifiSSID() : "(not set)");
+    sprintf(reply, "> %s", _prefs.wifi.network()[0] ? _prefs.wifi.network() : "(not set)");
     return true;
   }
   if (memcmp(command, "set wifi.enabled ", 17) == 0) {
-    _prefs.wifi_enabled = atoi(&command[17]) ? 1 : 0;
+    _prefs.wifi.enabled = atoi(&command[17]) ? 1 : 0;
     savePrefs();
-    sprintf(reply, "> wifi.enabled is now %d (reboot to apply)", _prefs.wifi_enabled);
+    sprintf(reply, "> wifi.enabled is now %d (reboot to apply)", _prefs.wifi.enabled);
     return true;
   }
   if (strcmp(command, "get wifi.enabled") == 0) {
-    sprintf(reply, "> %d", _prefs.wifi_enabled);
+    sprintf(reply, "> %d", _prefs.wifi.enabled);
     return true;
   }
   if (strcmp(command, "get wifi.status") == 0) {
@@ -2276,11 +2271,7 @@ void MyMesh::checkCLIRescueCmd() {
     cli_command[len - 1] = 0;  // replace newline with C string null terminator
 
     reply_buf[0] = 0;
-    if (
-#if MESH_WEB
-        setLocalPassword(*this, cli_command, reply_buf) ||
-#endif
-        handleCommand(cli_command, 0, reply_buf)) {
+    if (handleCommand(cli_command, 0, reply_buf, true)) {
       // command was handled, print reply output
       Serial.print("  "); Serial.print(reply_buf); Serial.println();
     } else if (strcmp(cli_command, "rebuild") == 0) {
@@ -2476,19 +2467,22 @@ void MyMesh::loop() {
   }
 }
 
-bool MyMesh::advert() {
+bool MyMesh::advert(bool flood) {
   mesh::Packet* pkt;
   if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
     pkt = createSelfAdvert(_prefs.node_name);
   } else {
     pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
   }
-  if (pkt) {
-    sendZeroHop(pkt);
-    return true;
+  if (!pkt) return false;
+  if (flood) {
+    TransportKey scope;
+    memcpy(scope.key, _prefs.default_scope_key, sizeof(scope.key));
+    sendFloodScoped(scope, pkt, 0);
   } else {
-    return false;
+    sendZeroHop(pkt);
   }
+  return true;
 }
 
 // To check if there is pending work

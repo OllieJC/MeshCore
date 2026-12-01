@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <WebLogin.h>
+#include "../../examples/companion_radio/AdminPassword.h"
 
 namespace {
 // Generated with openssl passwd -6 -stdin -salt <salt>.
@@ -78,4 +79,58 @@ TEST(WebLogin, RejectsMalformedHashesBeforeDoingAnyRounds) {
     EXPECT_FALSE(login.start(hash.c_str(), creds));
     EXPECT_FALSE(login.active());
   }
+}
+
+namespace {
+struct PasswordStore {
+  struct Prefs { char password[16] = {}; } current, saved;
+  bool writable = true;
+  Prefs* getNodePrefs() { return &current; }
+  bool savePrefsChecked() {
+    if (!writable) return false;
+    saved = current;
+    return true;
+  }
+};
+}
+
+TEST(WebLogin, PairedBluetoothAndUsbCanProvisionTheSameCompanionPassword) {
+  PasswordStore mesh;
+  WebLogin login;
+  char reply[160] = {}, matched[16] = {};
+  for (auto input : {InterfaceType::USB, InterfaceType::Bluetooth}) {
+    ASSERT_TRUE(canSetAdminPassword(input));
+    ASSERT_TRUE(handleAdminPassword(mesh, "password fixture-key", reply));
+    EXPECT_STREQ(reply, "OK");
+    WebCredentials rebooted{mesh.saved.password, 12345};
+    ASSERT_TRUE(login.start(adminHash, rebooted));
+    EXPECT_EQ(finish(login, adminHash, rebooted, matched), WebLogin::Accepted);
+    ASSERT_TRUE(handleAdminPassword(mesh, "password 1234567890abcde", reply));
+    ASSERT_TRUE(login.start(adminHash, rebooted));
+    EXPECT_EQ(finish(login, adminHash, rebooted, matched), WebLogin::Denied);
+    ASSERT_TRUE(login.start(maxHash, rebooted));
+    EXPECT_EQ(finish(login, maxHash, rebooted, matched), WebLogin::Accepted);
+  }
+  for (auto input : {InterfaceType::WiFi, InterfaceType::Ethernet, InterfaceType::HardwareSerial, InterfaceType::NONE}) {
+    EXPECT_FALSE(canSetAdminPassword(input));
+  }
+}
+
+TEST(WebLogin, PasswordUsageAndFailedChangesKeepTheCurrentCredential) {
+  PasswordStore mesh;
+  char reply[160] = {};
+  ASSERT_TRUE(handleAdminPassword(mesh, "password fixture-key", reply));
+  ASSERT_TRUE(handleAdminPassword(mesh, "password", reply));
+  EXPECT_STREQ(reply, "Usage: password <value> (1 to 15 bytes)");
+  EXPECT_FALSE(handleAdminPassword(mesh, "passwords", reply));
+  for (auto cmd : {"password ", "password 1234567890123456", "password 12345678901234£"}) {
+    ASSERT_TRUE(handleAdminPassword(mesh, cmd, reply));
+    EXPECT_STREQ(reply, "Error: enter 1 to 15 bytes");
+    EXPECT_STREQ(mesh.current.password, "fixture-key");
+  }
+  mesh.writable = false;
+  ASSERT_TRUE(handleAdminPassword(mesh, "password different", reply));
+  EXPECT_STREQ(reply, "Error: could not save password");
+  EXPECT_STREQ(mesh.current.password, "fixture-key");
+  EXPECT_STREQ(mesh.saved.password, "fixture-key");
 }

@@ -1,9 +1,21 @@
 #include "SerialWifiInterface.h"
 #include <WiFi.h>
+#ifdef ENABLE_WIFI_INTERFACE
+#include "WifiIdle.h"
+#endif
 
 void SerialWifiInterface::begin(int port) {
   // wifi setup is handled outside of this class, only starts the server
   server.begin(port);
+}
+
+void SerialWifiInterface::stop() {
+  disable();
+  client.stop();
+  server.end();
+  deviceConnected = false;
+  clearBuffers();
+  resetReceivedFrameHeader();
 }
 
 // ---------- public methods
@@ -157,6 +169,9 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
 
         // ready for next frame
         resetReceivedFrameHeader();
+#ifdef ENABLE_WIFI_INTERFACE
+        stationIdle().activity(millis());
+#endif
         return frame_length;
 
       }

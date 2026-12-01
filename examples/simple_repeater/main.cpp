@@ -149,6 +149,11 @@ void loop() {
   if (ethernet_running)
   #endif
     serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
+#ifdef WITH_MQTT_OBSERVER
+    const auto& wifi = the_mesh.getNodePrefs()->wifi;
+    auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
+    if (change != WifiIdle::None) the_mesh.observer().setWebStationIdle(change == WifiIdle::Sleep);
+#endif
 #endif
   // Handle Serial CLI
   int len = strlen(command);

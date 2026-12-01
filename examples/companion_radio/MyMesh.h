@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Mesh.h>
+#include <helpers/WebConsoleConfig.h>
 
 /*------------ Frame Protocol --------------*/
 #define FIRMWARE_VER_CODE 14
@@ -121,10 +122,14 @@ public:
 
   void loop();
   void handleCmdFrame(size_t len);
-  bool advert();
+  bool advert(bool flood = false);
   void enterCLIRescue();
+  bool deleteContactByKey(const uint8_t* pub_key);
+#if MESH_WEB
+  void setContactFavourite(ContactInfo& contact, bool favourite);
+#endif
   void saveChannels() { _store->saveChannels(this); }
-  bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply);
+  bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply, bool allowPassword = false);
 
   int  getRecentlyHeard(AdvertPath dest[], int max_num);
 
@@ -196,12 +201,14 @@ protected:
   }
 
 public:
-  void savePrefs() {
+  bool savePrefsChecked() {
     _prefs.node_lat = sensors.node_lat;
     _prefs.node_lon = sensors.node_lon;
-    _store->savePrefs(_prefs);
+    if (!_store->savePrefs(_prefs)) return false;
     _prefs.clearDirty();
+    return true;
   }
+  void savePrefs() { savePrefsChecked(); }
 
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {

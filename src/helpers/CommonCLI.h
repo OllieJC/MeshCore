@@ -22,8 +22,15 @@
 #define LOOP_DETECT_MODERATE  2
 #define LOOP_DETECT_STRICT    3
 
+#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#include <helpers/wifi/StationSettings.h>
+#endif
+
 class NodePrefs : public ConfigSerializer {
 public:
+#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+  StationSettings wifi;
+#endif
   // in-memory backing data
   float airtime_factor = 0;
   char node_name[32];
@@ -230,6 +237,9 @@ protected:
     def("repeat", repeat);
     def("room", room);
     def("power", power);
+#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+    def("wifi", wifi);
+#endif
     def("custom", custom);
   }
 

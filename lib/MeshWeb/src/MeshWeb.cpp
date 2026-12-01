@@ -3,6 +3,10 @@
 #include "MeshWeb.h"
 #include <helpers/NetworkSetting.h>
 #include <helpers/WebConsoleControl.h>
+#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#include <helpers/wifi/WifiIdle.h>
+#define WEB_STATION_ACTIVITY
+#endif
 #include "HttpRequest.h"
 #include "WebSession.h"
 #include "WebLogin.h"
@@ -29,10 +33,14 @@
 
 namespace {
 HttpRequest request;
+static_assert(sizeof(consoleLogoPath) <= sizeof(request.path), "Logo URL exceeds the request path buffer");
 WebLogin webLogin;
 NetworkSetting web("web");
 uint32_t opened, nextProbe, lastAccept;
 bool listening, active, otaActive;
+#ifdef WEB_STATION_ACTIVITY
+bool wifiClient;
+#endif
 char headers[400];
 size_t headerSent, headerSize;
 String payload;
@@ -89,12 +97,13 @@ void stopListening() {
   listening = false;
 }
 
-void respond(const char* status, const char* content, size_t size, const char* extra = "") {
+void respond(const char* status, const char* content, size_t size, const char* extra = "",
+             const char* cache = "no-store") {
   headerSent = 0;
   headerSize = snprintf(headers, sizeof(headers),
-      "HTTP/1.1 %s\r\nConnection: close\r\nCache-Control: no-store\r\n"
+      "HTTP/1.1 %s\r\nConnection: close\r\nCache-Control: %s\r\n"
       "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Type: %s\r\n"
-      "%sContent-Length: %u\r\n\r\n", status, content, extra, unsigned(size));
+      "%sContent-Length: %u\r\n\r\n", status, cache, content, extra, unsigned(size));
   remaining = size;
 }
 
@@ -162,6 +171,12 @@ void dispatch(const WebCredentials& credentials, WebApi api, const WebFirmware* 
   if (!request.post && !strcmp(request.path, "/")) {
     respond("200 OK", "text/html; charset=utf-8", sizeof(consolePage), "Content-Encoding: gzip\r\n");
     sending = consolePage;
+    return;
+  }
+  if (!request.post && !strcmp(request.path, consoleLogoPath)) {
+    respond("200 OK", "image/svg+xml", sizeof(consoleLogo), "Content-Encoding: gzip\r\n",
+            "public, max-age=31536000, immutable");
+    sending = consoleLogo;
     return;
   }
   if (!request.post || strncmp(request.path, "/api", 4) ||
@@ -253,6 +268,9 @@ void meshWebStartOTA() {
 
 void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmware* firmware) {
   const uint32_t now = millis();
+#ifdef WEB_STATION_ACTIVITY
+  if (otaActive) stationIdle().activity(now);  // The legacy OTA listener owns this connection.
+#endif
   if (!web.enabled || otaActive) {
     if (!active) return;
     if (!sending) { closeClient(); return; }
@@ -286,11 +304,22 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
 #endif
     if (!client) return;
     if (!networkReady()) { client.stop(); return; }
+#ifdef WEB_STATION_ACTIVITY
+    wifiClient = client.localIP() == WiFi.localIP();
+#endif
     active = true;
     opened = now;
     request.reset();
   }
+  if (rebootAfterReply && sending && !remaining) {
+    // Sending the HTTP body queues it in TCP. Give it time to reach the browser before resetting the radio.
+    if (!client.connected() || now - lastByte >= 1500) closeClient();
+    return;
+  }
   if (!client.connected() || (uploading ? now - lastByte >= 15000 || now - opened >= 600000 : now - opened >= (webLogin.active() ? 30000u : 5000u))) { closeClient(); return; }
+#ifdef WEB_STATION_ACTIVITY
+  if (wifiClient) stationIdle().activity(now);
+#endif
   if (sending) {
     const bool header = headerSent < headerSize;
     const uint8_t* data = header ? (const uint8_t*)headers + headerSent : sending;
@@ -312,7 +341,10 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
     else {
       sending += sent;
       remaining -= sent;
-      if (!remaining) closeClient();
+      if (!remaining) {
+        if (rebootAfterReply) lastByte = now;
+        else closeClient();
+      }
     }
     return;
   }

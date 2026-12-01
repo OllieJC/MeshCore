@@ -1,3 +1,7 @@
+- The ThinkNode M5 Bluetooth companion home screen shows Bluetooth connection status and the bold pairing PIN on separate, evenly spaced rows.
+- Companion web builds accept `password <value>` in the paired Bluetooth local CLI and signed-in web Terminal to set or change the saved admin password.
+- Companion contact cards open from Chat, Contacts and a single click on a map pin. Chat highlights user mentions. They show the saved contact details and support favouriting, deletion, map navigation and direct chat.
+- The companion web console groups channels and direct messages into conversations, saves chat history in the browser and includes Favourites in Contacts and Map.
 - The web console has a Firmware tab with build details and authenticated application uploads on compatible devices. A command-line uploader accepts the admin password or active Bluetooth PIN and verifies the image before reboot. [Firmware guide](./docs/web-console.md#firmware).
 - Olimex Ethernet reports driver, link and DHCP status and supports restart and saved on/off settings. It checks the driver every 60 seconds and retries a failed start after 60 seconds. Starts and stops run in the background so the radio loop stays responsive. The web console has independent CLI status and a saved on/off setting.
 - Web-console sign-in and direct firmware uploads accept an OpenSSL SHA-512-crypt hash of the admin password or active Bluetooth PIN in a single request. The console uses an 18-hour signed cookie that survives reboots once the node clock is set.

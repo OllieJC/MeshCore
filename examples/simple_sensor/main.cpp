@@ -1,6 +1,12 @@
 #include "SensorMesh.h"
 #ifdef WEB_WIFI_STATION
 #include <WiFi.h>
+static void startStation(const StationSettings& wifi) {
+  WiFi.mode(WIFI_STA);
+  if (*wifi.network()) WiFi.begin(wifi.network(), wifi.key());
+  else WiFi.begin();
+  stationIdle().activity(millis());
+}
 #endif
 
 #ifdef DISPLAY_CLASS
@@ -116,12 +122,7 @@ void setup() {
 
   the_mesh.begin(fs);
 #ifdef WEB_WIFI_STATION
-  WiFi.mode(WIFI_STA);
-  #ifdef WIFI_SSID
-  WiFi.begin(WIFI_SSID, WIFI_PWD);
-  #else
-  WiFi.begin();
-  #endif
+  startStation(the_mesh.getNodePrefs()->wifi);
 #endif
 
 #ifdef DISPLAY_CLASS
@@ -137,6 +138,12 @@ void setup() {
 void loop() {
 #if MESH_WEB
   serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
+#endif
+#ifdef WEB_WIFI_STATION
+  const auto& wifi = the_mesh.getNodePrefs()->wifi;
+  auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
+  if (change == WifiIdle::Sleep) WiFi.disconnect(true, false);
+  if (change == WifiIdle::Wake) startStation(wifi);
 #endif
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,

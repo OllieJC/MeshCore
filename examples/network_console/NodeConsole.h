@@ -6,11 +6,27 @@
 #include "../simple_repeater/BuildEpoch.h"
 #include <helpers/CLIOutput.h>
 #include <helpers/ethernet/EthernetCLIInput.h>
+namespace nodeweb {
+inline uint32_t webBootId() {
+#ifdef ESP32
+  static const uint32_t id = esp_random();
+#elif defined(RP2040_PLATFORM)
+  static const uint32_t id = rp2040.hwrand32();
+#else
+  static const uint32_t id = random(1, 0x7fffffff);
+#endif
+  return id;
+}
+}
+
 #ifdef WEB_COMPANION
   #include "CompanionConsole.h"
 #endif
 
 #include "FirmwareConsole.h"
+#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#include "WifiConsole.h"
+#endif
 
 namespace nodeweb {
 WebCredentials credentials() {
@@ -35,7 +51,7 @@ void command(const char* line, char* reply) {
   strcpy(input, line);
   reply[0] = 0;
 #ifdef WEB_COMPANION
-  if (!the_mesh.handleCommand(input, 0, reply)) strcat(reply, "Unknown command");
+  if (!the_mesh.handleCommand(input, 0, reply, true)) strcat(reply, "Unknown command");
 #elif defined(WEB_SENSOR)
   the_mesh.handleCommand(nullptr, 0, input, reply);
 #else
@@ -51,6 +67,9 @@ void snapshot(JsonDocument& out) {
   out["name"] = prefs->node_name;
   out["board"] = board.getManufacturerName();
   out["tx"] = prefs->tx_power_dbm;
+#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+  out["wifiSettings"] = true;
+#endif
 #if defined(WEB_REPEATER)
   out["role"] = "repeater";
   out["repeat"] = !prefs->disable_fwd;
@@ -71,6 +90,9 @@ void snapshot(JsonDocument& out) {
   out["role"] = "sensor";
 #elif defined(WEB_COMPANION)
   out["role"] = "companion";
+  char nodeId[PUB_KEY_SIZE * 2 + 1];
+  mesh::Utils::toHex(nodeId, the_mesh.self_id.pub_key, PUB_KEY_SIZE);
+  out["nodeId"] = nodeId;
   out["maxTx"] = MAX_LORA_TX_POWER;
 #else
   out["role"] = "room server";
@@ -86,9 +108,29 @@ void snapshot(JsonDocument& out) {
 }
 
 const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
+#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+  if (!strcmp(path, "/api/wifi")) return wifiSettings(in, out);
+#endif
+  if (!strcmp(path, "/api/advert")) {
+    const char* mode = in["mode"] | "";
+    bool flood = !strcmp(mode, "flood");
+    if (!flood && strcmp(mode, "zerohop")) return "Choose zerohop or flood";
+#ifdef WEB_COMPANION
+    if (!the_mesh.advert(flood)) return "Radio queue full";
+#else
+    char reply[160];
+    command(flood ? "advert" : "advert.zerohop", reply);
+    if (strncmp(reply, "OK", 2)) return "Could not queue advert";
+#endif
+    out["mode"] = mode;
+    return nullptr;
+  }
   if (!strcmp(path, "/api/firmware")) {
     out["version"] = FIRMWARE_VERSION;
     out["built"] = FIRMWARE_BUILD_DATE;
+#if defined(ESP32) || defined(RP2040_PLATFORM)
+    out["bootId"] = webBootId();
+#endif
     out["board"] = board.getManufacturerName();
     out["target"] = MESH_WEB_TARGET;
 #if defined(ESP32) && defined(WEB_REPEATER)

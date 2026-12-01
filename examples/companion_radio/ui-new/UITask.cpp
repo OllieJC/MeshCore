@@ -6,6 +6,10 @@
 #ifdef ENABLE_WIFI_INTERFACE
   #include <WiFi.h>
 #endif
+#ifdef COMPANION_WIFI_NTP
+  #include <helpers/ntp/NtpClock.h>
+  #include "TimePage.h"
+#endif
 
 #ifndef AUTO_OFF_MILLIS
   #define AUTO_OFF_MILLIS     15000   // 15 seconds
@@ -102,6 +106,9 @@ class HomeScreen : public UIScreen {
 #if UI_DISCOVER_SCREEN
     DISCOVERY,
 #endif
+#ifdef COMPANION_WIFI_NTP
+    TIME,
+#endif
 #ifndef UI_NO_HIBERNATE
     SHUTDOWN,
 #endif
@@ -114,6 +121,9 @@ class HomeScreen : public UIScreen {
   NodePrefs* _node_prefs;
   uint8_t _page;
   bool _shutdown_init;
+#ifdef COMPANION_WIFI_NTP
+  timepage::Snapshot _timeSnapshot;
+#endif
   AdvertPath recent[UI_RECENT_LIST_SIZE];
 #if UI_DISCOVER_SCREEN
   DiscoveredNode discovered[DISCOVERED_NODES_TABLE_SIZE]; // not circular, latest discovered nodes are not kept
@@ -242,7 +252,19 @@ public:
   }
 #endif
 
+#ifdef COMPANION_WIFI_NTP
+  void onEnter() override {
+    if (_page == HomePage::TIME) _timeSnapshot.open(*_rtc, _node_prefs->tz_offset, ntp::isEnabled());
+  }
+#endif
+
   void poll() override {
+#ifdef COMPANION_WIFI_NTP
+    if (_page == HomePage::TIME &&
+        _timeSnapshot.update(*_rtc, _node_prefs->tz_offset, ntp::isEnabled(), ntp::replyCount())) {
+      _task->requestRefresh();
+    }
+#endif
     if (_shutdown_init && !_task->isButtonPressed()) {  // must wait for USR button to be released
       _task->shutdown();
     }
@@ -280,17 +302,18 @@ public:
     }
 
     if (_page == HomePage::FIRST) {
+      constexpr int unreadY = 22;
       display.setColor(UIColor::primary_txt);
       #ifdef ENABLE_WIFI_INTERFACE
       // smaller unread message ui for wifi variants
       display.setTextSize(1);
       sprintf(tmp, "Unread Msg: %d", _task->getMsgCount());
-      display.drawTextCentered(display.width() / 2, 22, tmp);
+      display.drawTextCentered(display.width() / 2, unreadY, tmp);
       #else
       // larger unread message ui for non wifi variants
       display.setTextSize(2);
       sprintf(tmp, "MSG: %d", _task->getMsgCount());
-      display.drawTextCentered(display.width() / 2, 22, tmp);
+      display.drawTextCentered(display.width() / 2, unreadY, tmp);
       #endif
       #ifdef UI_SHOW_CLOCK
       display.setTextSize(3);
@@ -303,31 +326,54 @@ public:
       sprintf(tmp, "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
       display.drawTextCentered(display.width() / 2, 80, tmp);
       #endif
+      #ifdef THINKNODE_M5
+      constexpr int rowSpacing = 20;
+      int connectionY = unreadY + rowSpacing;
+      #elif defined(UI_SHOW_CLOCK)
+      constexpr int connectionY = 110;
+      #else
+      constexpr int connectionY = 43;
+      #endif
       #ifdef ENABLE_WIFI_INTERFACE
         IPAddress ip = WiFi.localIP();
         snprintf(tmp, sizeof(tmp), "IP: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
         display.setTextSize(1);
-        display.drawTextCentered(display.width() / 2, 32, tmp);
-      #endif
-      if (_task->hasConnection()) {
-        display.setColor(UIColor::warning_txt);
-        display.setTextSize(1);
-        #ifdef UI_SHOW_CLOCK
-        display.drawTextCentered(display.width() / 2, 110, "< Connected >");
+        #ifdef THINKNODE_M5
+        const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+        display.drawTextCentered(display.width() / 2, connectionY,
+                                 wifiConnected ? "Wi-Fi: Connected" : "Wi-Fi: Disconnected");
+        connectionY += rowSpacing;
+        if (wifiConnected && ip != IPAddress()) {
+          display.drawTextCentered(display.width() / 2, connectionY, tmp);
+          connectionY += rowSpacing;
+        }
         #else
-        display.drawTextCentered(display.width() / 2, 43, "< Connected >");
+        display.drawTextCentered(display.width() / 2, 32, tmp);
         #endif
+      #endif
+      display.setColor(UIColor::warning_txt);
+      #if defined(THINKNODE_M5) && defined(BLE_PIN_CODE)
+      display.setTextSize(1);
+      display.drawTextCentered(display.width() / 2, connectionY,
+                               _task->hasConnection(InterfaceType::Bluetooth) ? "BT: Connected" : "BT: Disconnected");
+      display.setTextSize(2);
+      snprintf(tmp, sizeof(tmp), "Pin: %06lu", (unsigned long)the_mesh.getBLEPin());
+      display.drawTextCentered(display.width() / 2, connectionY + rowSpacing, tmp);
+      #else
+      if (_task->hasConnection()) {
+        display.setTextSize(1);
+        display.drawTextCentered(display.width() / 2, connectionY,
+                                 _task->hasConnection(InterfaceType::Bluetooth) ? "BT: Connected" : "< Connected >");
       } else if (the_mesh.getBLEPin() != 0) { // BT pin
-        display.setColor(UIColor::warning_txt);
         sprintf(tmp, "Pin:%d", the_mesh.getBLEPin());
         #ifdef UI_SHOW_CLOCK
         display.setTextSize(1);
-        display.drawTextCentered(display.width() / 2, 110, tmp);
         #else
         display.setTextSize(2);
-        display.drawTextCentered(display.width() / 2, 43, tmp);
         #endif
+        display.drawTextCentered(display.width() / 2, connectionY, tmp);
       }
+      #endif
     } else if (_page == HomePage::RECENT) {
       the_mesh.getRecentlyHeard(recent, UI_RECENT_LIST_SIZE);
       display.setColor(UIColor::primary_txt);
@@ -541,6 +587,11 @@ public:
         display.drawTextCentered(display.width() / 2, y, "discover: " PRESS_LABEL);
       }
 #endif
+#ifdef COMPANION_WIFI_NTP
+    } else if (_page == HomePage::TIME) {
+      timepage::draw(display, _timeSnapshot.utc, _timeSnapshot.offset, _timeSnapshot.ntpEnabled);
+      return REFRESH_ON_EVENT;
+#endif
 #ifndef UI_NO_HIBERNATE
     } else if (_page == HomePage::SHUTDOWN) {
       display.setColor(UIColor::corp_blue);
@@ -561,10 +612,12 @@ public:
   bool handleInput(char c) override {
     if (c == KEY_LEFT || c == KEY_PREV) {
       _page = (_page + HomePage::Count - 1) % HomePage::Count;
+      onEnter();
       return true;
     }
     if (c == KEY_NEXT || c == KEY_RIGHT) {
       _page = (_page + 1) % HomePage::Count;
+      onEnter();
       if (_page == HomePage::RECENT) {
         _task->showAlert("Recent adverts", 800);
       }
@@ -614,6 +667,16 @@ public:
     }
     if (c == KEY_SELECT && _page == HomePage::DISCOVERY) {
       discovery_disp_names = !discovery_disp_names;
+      return true;
+    }
+#endif
+#ifdef COMPANION_WIFI_NTP
+    if (c == KEY_ENTER && _page == HomePage::TIME) {
+      if (ntp::requestSync()) {
+        stationIdle().wake(millis());
+        _timeSnapshot.syncRequested(ntp::replyCount());
+        _task->showAlert(WiFi.status() == WL_CONNECTED ? "Sync requested" : "Waiting for Wi-Fi", 1500);
+      }
       return true;
     }
 #endif
@@ -806,8 +869,8 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
       _display->turnOn();
     }
     if (_display->isOn()) {
-    _auto_off = millis() + AUTO_OFF_MILLIS;  // extend the auto-off timer
-    _next_refresh = 100;  // trigger refresh
+      _auto_off = millis() + AUTO_OFF_MILLIS;  // extend the auto-off timer
+      requestRefresh();
     }
   }
 
@@ -826,8 +889,8 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
       _display->turnOn();
     }
     if (_display->isOn()) {
-    _auto_off = millis() + AUTO_OFF_MILLIS;  // extend the auto-off timer
-    _next_refresh = 100;  // trigger refresh
+      _auto_off = millis() + AUTO_OFF_MILLIS;  // extend the auto-off timer
+      requestRefresh();
     }
   }
 
@@ -879,8 +942,9 @@ void UITask::userLedHandler() {
 }
 
 void UITask::setCurrScreen(UIScreen* c) {
+  if (c && c != curr) c->onEnter();
   curr = c;
-  _next_refresh = 100;
+  requestRefresh();
 }
 
 /*
@@ -1009,7 +1073,7 @@ void UITask::loop() {
   if (c != 0 && curr) {
     curr->handleInput(c);
     _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
-    _next_refresh = 100;  // trigger refresh
+    requestRefresh();
   }
 
   userLedHandler();
@@ -1021,10 +1085,11 @@ void UITask::loop() {
   if (curr) curr->poll();
 
   if (_display != NULL && _display->isOn()) {
-    if (millis() >= _next_refresh && curr) {
+    if (_refresh_scheduled && int32_t(millis() - _next_refresh) >= 0 && curr) {
       _display->startFrame();
       int delay_millis = curr->render(*_display);
-      if (millis() < _alert_expiry) {  // render alert popup
+      if (_alert[0] && int32_t(millis() - _alert_expiry) >= 0) _alert[0] = '\0';
+      if (_alert[0]) {  // render alert popup
         _display->setTextSize(1);
         int y = _display->height() / 3;
         int p = _display->height() / 32;
@@ -1034,6 +1099,8 @@ void UITask::loop() {
         _display->drawRect(p, y, _display->width() - p*2, y);
         _display->drawTextCentered(_display->width() / 2, y + p*3, _alert);
         _next_refresh = _alert_expiry;   // will need refresh when alert is dismissed
+      } else if (delay_millis == UIScreen::REFRESH_ON_EVENT) {
+        _refresh_scheduled = false;
       } else {
         _next_refresh = millis() + delay_millis;
       }
@@ -1085,10 +1152,11 @@ char UITask::checkDisplayOn(char c) {
   if (_display != NULL) {
     if (!_display->isOn()) {
       _display->turnOn();   // turn display on and consume event
+      if (curr) curr->onEnter();
       c = 0;
     }
     _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
-    _next_refresh = 0;  // trigger refresh
+    requestRefresh();
   }
   return c;
 }
@@ -1144,7 +1212,7 @@ void UITask::toggleGPS() {
         }
         the_mesh.savePrefs();
         showAlert(_node_prefs->gps_enabled ? "GPS: Enabled" : "GPS: Disabled", 800);
-        _next_refresh = 0;
+        requestRefresh();
         break;
       }
     }
@@ -1163,6 +1231,6 @@ void UITask::toggleBuzzer() {
     _node_prefs->buzzer_quiet = buzzer.isQuiet();
     the_mesh.savePrefs();
     showAlert(buzzer.isQuiet() ? "Buzzer: OFF" : "Buzzer: ON", 800);
-    _next_refresh = 0;  // trigger refresh
+    requestRefresh();
   #endif
 }

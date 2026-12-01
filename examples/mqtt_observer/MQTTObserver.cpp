@@ -629,7 +629,11 @@ void MQTTObserver::worker() {
     // down. Both cases share the join and NTP path below, so the clock is set
     // whenever the station is up, broker or not.
     const bool requested = _station_request.load(std::memory_order_relaxed) ||
-                           _web_station_hold.load(std::memory_order_relaxed);
+                           (_web_station_hold.load(std::memory_order_relaxed)
+#if MESH_WEB
+                            && !_webIdle.load()
+#endif
+                           );
     bool station_wanted = MQTTObserverOtaStationPolicy::stationWanted(
         have_ready_broker, requested, _work_config.wifi_ssid[0]);
     if (!station_wanted) {
@@ -1084,6 +1088,18 @@ void MQTTObserver::cliFacts(MQTTObserverCliFacts& facts) {
   }
 }
 
+#if MESH_WEB
+#include <helpers/wifi/WifiIdle.h>
+void MQTTObserver::webNetwork(char (&network)[33], const char* ssid, const char* password) {
+  portENTER_CRITICAL(&_config_mux);
+  if (ssid) strcpy(_config.wifi_ssid, ssid);
+  if (password) strcpy(_config.wifi_password, password);
+  memcpy(network, _config.wifi_ssid, sizeof(network));
+  portEXIT_CRITICAL(&_config_mux);
+  if (ssid || password) markDirty();
+}
+#endif
+
 bool MQTTObserver::handleCommand(char* command, char* reply) {
   if (!command || !reply) return false;
 #if MESH_WEB
@@ -1091,7 +1107,11 @@ bool MQTTObserver::handleCommand(char* command, char* reply) {
     portENTER_CRITICAL(&_config_mux);
     bool configured = _config.wifi_ssid[0] != 0;
     portEXIT_CRITICAL(&_config_mux);
-    if (configured) _web_station_hold.store(true, std::memory_order_relaxed);
+    if (configured) {
+      stationIdle().wake(millis());
+      _webIdle.store(false);
+      _web_station_hold.store(true, std::memory_order_relaxed);
+    }
     strcpy(reply, configured ? "OK - check get wifi.status for address" : "Err - set wifi.ssid first");
     return true;
   }
@@ -1117,6 +1137,10 @@ bool MQTTObserver::handleCommand(char* command, char* reply) {
         _station_request.store(true, std::memory_order_relaxed);
       } else {
         // The uploader keeps its link until reboot, independent of online OTA.
+#if MESH_WEB
+        stationIdle().wake(millis());
+        _webIdle.store(false);
+#endif
         _web_station_hold.store(true, std::memory_order_relaxed);
         uint32_t started = millis();
         while (WiFi.status() != WL_CONNECTED &&

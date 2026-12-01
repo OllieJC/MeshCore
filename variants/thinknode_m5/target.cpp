@@ -1,6 +1,10 @@
 #include <Arduino.h>
 #include "target.h"
 #include <helpers/sensors/MicroNMEALocationProvider.h>
+#ifdef COMPANION_WIFI_NTP
+#include <WiFi.h>
+#include <helpers/ntp/NtpClock.h>
+#endif
 
 ThinknodeM5Board board;
 
@@ -16,6 +20,24 @@ WRAPPER_CLASS radio_driver(radio, board);
 ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
+#ifdef COMPANION_WIFI_NTP
+static bool wifiHasIP() {
+  return (WiFi.getStatusBits() & STA_HAS_IP_BIT) != 0;
+}
+
+void ThinknodeM5Board::attachDynamicPrefs(KeyValueStore* prefs) {
+  ntp::loadPreferences(prefs);
+}
+
+void ThinknodeM5Board::loop() {
+  ntp::loop(rtc_clock, wifiHasIP());
+}
+
+bool ThinknodeM5Board::handleCommand(const char* command, uint32_t timestamp, char* reply) {
+  return ntp::handleCommand(command, reply, 157, wifiHasIP() ? nullptr : "Wi-Fi");
+}
+#endif
+
 #ifdef ENV_INCLUDE_GPS
 MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
 EnvironmentSensorManager sensors = EnvironmentSensorManager(nmea);
@@ -29,6 +51,9 @@ EnvironmentSensorManager sensors = EnvironmentSensorManager();
 #endif
 
 bool radio_init() {
+#ifdef COMPANION_WIFI_NTP
+  ntp::begin(RTC_TIME_MIN);
+#endif
   fallback_clock.begin();
   rtc_clock.begin(Wire);
   pinMode(P_LORA_EN, OUTPUT);

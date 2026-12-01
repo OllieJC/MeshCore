@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef WITH_MQTT_OBSERVER
+#include <helpers/WebConsoleConfig.h>
 
 #include <Arduino.h>
 #include <Identity.h>
@@ -110,6 +111,9 @@ class MQTTObserver {
   MQTTObserverRawStager _raw_stager;
   BrokerRuntime _brokers[MQTT_OBSERVER_MAX_BROKERS];
   bool _wifi_started;
+#if MESH_WEB
+  std::atomic<bool> _webIdle{false};
+#endif
   std::atomic<bool> _recover_requested;   // reset the Wi-Fi station and reconnect
   std::atomic<bool> _station_request;     // online fetch requested the station
   std::atomic<bool> _web_station_hold;    // console or OTA uploader, held until reboot
@@ -153,6 +157,10 @@ class MQTTObserver {
 
 public:
   MQTTObserver();
+#if MESH_WEB
+  void webNetwork(char (&network)[33], const char* ssid, const char* password);
+  void setWebStationIdle(bool idle) { _webIdle.store(idle); }
+#endif
 
   void begin(FILESYSTEM* fs, mesh::LocalIdentity* identity, const char* origin,
              const char* model, const char* firmware, float freq, float bw, uint8_t sf, uint8_t cr);

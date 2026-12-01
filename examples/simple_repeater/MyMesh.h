@@ -258,6 +258,9 @@ public:
   const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
   const char* getRole() override { return FIRMWARE_ROLE; }
   const char* getNodeName() { return _prefs.node_name; }
+#ifdef WITH_MQTT_OBSERVER
+  MQTTObserver& observer() { return mqttObserver; }
+#endif
   NodePrefs* getNodePrefs() {
     return &_prefs;
   }
@@ -265,9 +268,8 @@ public:
     return _prefs.advert_interval == 0 && _prefs.flood_advert_interval == 0;
   }
 
-  void savePrefs() override {
-    _cli.savePrefs(_fs);
-  }
+  bool savePrefsChecked() { return _cli.savePrefs(_fs); }
+  void savePrefs() override { savePrefsChecked(); }
 
   void sendFloodScoped(const TransportKey& scope, mesh::Packet* pkt, uint32_t delay_millis, uint8_t path_hash_size);
 

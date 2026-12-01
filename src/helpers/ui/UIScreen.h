@@ -18,7 +18,9 @@ class UIScreen {
 protected:
   UIScreen() { }
 public:
-  virtual int render(DisplayDriver& display) =0;   // return value is number of millis until next render
+  static constexpr int REFRESH_ON_EVENT = -1;
+  virtual void onEnter() {}
+  virtual int render(DisplayDriver& display) =0;   // delay in ms, or REFRESH_ON_EVENT
   virtual bool handleInput(char c) { return false; }
   virtual void poll() { }
 };

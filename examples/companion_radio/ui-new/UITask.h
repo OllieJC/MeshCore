@@ -56,8 +56,9 @@ class UITask : public AbstractUITask {
   GenericVibration vibration;
 #endif
   unsigned long _next_refresh, _auto_off;
+  bool _refresh_scheduled = false;
   NodePrefs* _node_prefs;
-  char _alert[80];
+  char _alert[80] = {};
   unsigned long _alert_expiry;
   int _msgcount;
   unsigned long ui_started_at, next_batt_chck;
@@ -88,6 +89,10 @@ class UITask : public AbstractUITask {
   void setCurrScreen(UIScreen* c);
 
 public:
+  void requestRefresh() {
+    _next_refresh = millis();
+    _refresh_scheduled = true;
+  }
 
   UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial), _display(NULL), _sensors(NULL) {
     next_batt_chck = _next_refresh = 0;

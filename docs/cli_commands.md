@@ -378,11 +378,13 @@ This document provides an overview of CLI commands that can be sent to MeshCore 
 
 **Set by build flag:** `ADMIN_PASSWORD`
 
-**Default:** `password`
+**Default:** Server builds normally use `password`. Companion web builds use `ADMIN_PASSWORD` when supplied and otherwise start with an unset admin password.
 
-**Note:** Command reply echoes the updated password for confirmation.
+**Companion web builds** accept this command from the paired Bluetooth local CLI, the signed-in web Terminal, and USB. The password takes 1 to 15 bytes. Enter `password` for usage. A successful change returns `OK`.
 
-**Note:** Any node using this password will be added to the admin ACL list.
+**Server roles** echo the updated password in their CLI reply.
+
+**Mesh login on server roles:** A node that logs in with the admin password is added to the admin ACL.
 
 ---
 

@@ -23,6 +23,7 @@ bool syncNow = false;
 uint32_t nextPoll = 0;
 int64_t minimumEpoch = 0;
 ntp::LastReply last;
+uint32_t acceptedReplies = 0;
 std::atomic<uint32_t> receivedTime{0};
 
 // The following state is used only by the lwIP thread.
@@ -93,16 +94,34 @@ void loadPreferences(KeyValueStore* store) {
   nextPoll = millis();
 }
 
+bool isEnabled() {
+  return available && enabled;
+}
+
+uint32_t replyCount() {
+  return acceptedReplies;
+}
+
+bool requestSync() {
+  if (!isEnabled()) return false;
+  syncNow = true;
+  nextPoll = millis();
+  return true;
+}
+
 void loop(mesh::RTCClock& clock, bool networkReady) {
   if (!available) return;
   const uint32_t time = receivedTime.exchange(0);
-  if (enabled && networkReady && time) last.accept(clock, time);
+  if (enabled && networkReady && time) {
+    last.accept(clock, time);
+    ++acceptedReplies;
+  }
 
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - nextPoll) < 0) return;
   const uintptr_t request = (networkReady ? Online : 0) | (enabled ? Enabled : 0)
                             | (syncNow ? SyncNow : 0);
-  if (tcpip_try_callback(pollNtp, reinterpret_cast<void*>(request)) == ERR_OK) syncNow = false;
+  if (tcpip_try_callback(pollNtp, reinterpret_cast<void*>(request)) == ERR_OK && networkReady) syncNow = false;
   nextPoll = now + 1000;
 }
 
@@ -131,13 +150,9 @@ bool handleCommand(const char* command, char* reply, size_t replySize, const cha
       snprintf(reply, replySize, "OK - NTP %s", turnOn ? "on" : "off");
     }
   } else if (strcmp(command, "ntp sync") == 0) {
-    if (!available) snprintf(reply, replySize, "NTP unavailable");
-    else if (!enabled) snprintf(reply, replySize, "Enable NTP with ntp on");
-    else {
-      syncNow = true;
-      nextPoll = millis();
-      snprintf(reply, replySize, "OK - NTP sync requested");
-    }
+    if (requestSync()) snprintf(reply, replySize, "OK - NTP sync requested");
+    else if (!available) snprintf(reply, replySize, "NTP unavailable");
+    else snprintf(reply, replySize, "Enable NTP with ntp on");
   } else {
     return false;
   }

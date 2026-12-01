@@ -117,15 +117,17 @@ public:
     return _enabled; 
   }
 
-  bool isConnected() const override {
+  bool isConnected() const override { return isConnected(InterfaceType::NONE); }
+
+  // NONE matches any connected transport.
+  bool isConnected(InterfaceType type) const {
     // not connected when disabled
     if(!_enabled){
       return false;
     }
     
-    // check if any interface is connected
-    for(auto iface : _interfaces){
-      if(iface.instance && iface.instance->isConnected()) {
+    for (const auto& iface : _interfaces) {
+      if (iface.instance && (type == InterfaceType::NONE || iface.type == type) && iface.instance->isConnected()) {
         return true;
       }
     }

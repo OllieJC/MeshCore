@@ -19,6 +19,9 @@ struct LastReply {
 // Owns the ESP32 SNTP client. Call before starting the network to accept DHCP servers.
 void begin(uint32_t minimumEpoch);
 void loadPreferences(KeyValueStore* prefs);
+bool isEnabled();
+bool requestSync();
+uint32_t replyCount();
 
 // Pass true when the Ethernet or Wi-Fi interface has a usable IP address.
 void loop(mesh::RTCClock& clock, bool networkReady);
