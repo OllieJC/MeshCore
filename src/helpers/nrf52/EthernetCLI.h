@@ -6,6 +6,7 @@
 #include <SPI.h>
 #include <RAK13800_W5100S.h>
 #include <helpers/nrf52/EthernetMac.h>
+#include <helpers/NetworkInterfaces.h>
 
 #define PIN_SPI1_MISO (29)
 #define PIN_SPI1_MOSI (30)
@@ -29,7 +30,7 @@ static SPIClass ETHERNET_SPI_PORT(NRF_SPIM1, PIN_SPI1_MISO, PIN_SPI1_SCK, PIN_SP
 
 static EthernetServer ethernet_server(ETHERNET_TCP_PORT);
 static EthernetClient ethernet_client;
-static volatile bool ethernet_running = false;
+static auto& ethernet_running = ethernetListeningPort();
 
 // FreeRTOS task: handles hw init, DHCP, and retries in the background
 static void ethernet_task(void* param) {
@@ -73,7 +74,7 @@ static void ethernet_task(void* param) {
     Serial.printf("ETH: IP: %u.%u.%u.%u\n", ip[0], ip[1], ip[2], ip[3]);
     Serial.printf("ETH: Listening on TCP port %d\n", ETHERNET_TCP_PORT);
     ethernet_server.begin();
-    ethernet_running = true;
+    ethernet_running = ETHERNET_TCP_PORT;
   }
 
   // DHCP succeeded, task is done
@@ -82,20 +83,6 @@ static void ethernet_task(void* param) {
 
 static void ethernet_start_task() {
   xTaskCreate(ethernet_task, "eth_init", 1024, NULL, 1, NULL);
-}
-
-// Format ethernet status into reply buffer. Returns true if command was handled.
-static bool ethernet_handle_command(const char* command, char* reply) {
-  if (strcmp(command, "eth.status") == 0) {
-    if (!ethernet_running) {
-      strcpy(reply, "ETH: not connected");
-    } else {
-      IPAddress ip = Ethernet.localIP();
-      sprintf(reply, "ETH: %u.%u.%u.%u:%d", ip[0], ip[1], ip[2], ip[3], ETHERNET_TCP_PORT);
-    }
-    return true;
-  }
-  return false;
 }
 
 // Check for new TCP client connections, replacing any existing connection.

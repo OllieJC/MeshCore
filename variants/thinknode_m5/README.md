@@ -16,6 +16,6 @@ fresh sync and updates the displayed time when a reply arrives. If Wi-Fi is
 down, the request waits for a connection. Automatic NTP replies keep the
 clock accurate without redrawing the page.
 
-Run `ntp status` in the terminal to check the last reply. `ntp off` and
-`ntp on` persist across restarts. Turning NTP off hides the button hint and
+Run `ntp` in the terminal to check the last reply. `set ntp off` and
+`set ntp on` persist across restarts. Turning NTP off hides the button hint and
 leaves the clock visible.

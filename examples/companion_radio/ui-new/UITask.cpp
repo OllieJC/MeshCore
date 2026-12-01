@@ -6,8 +6,9 @@
 #ifdef ENABLE_WIFI_INTERFACE
   #include <WiFi.h>
 #endif
-#ifdef COMPANION_WIFI_NTP
-  #include <helpers/ntp/NtpClock.h>
+#if MESH_NTP
+  #include <helpers/NtpClock.h>
+  #include <helpers/NetworkInterfaces.h>
   #include "TimePage.h"
 #endif
 
@@ -106,7 +107,7 @@ class HomeScreen : public UIScreen {
 #if UI_DISCOVER_SCREEN
     DISCOVERY,
 #endif
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
     TIME,
 #endif
 #ifndef UI_NO_HIBERNATE
@@ -121,7 +122,7 @@ class HomeScreen : public UIScreen {
   NodePrefs* _node_prefs;
   uint8_t _page;
   bool _shutdown_init;
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
   timepage::Snapshot _timeSnapshot;
 #endif
   AdvertPath recent[UI_RECENT_LIST_SIZE];
@@ -252,14 +253,14 @@ public:
   }
 #endif
 
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
   void onEnter() override {
     if (_page == HomePage::TIME) _timeSnapshot.open(*_rtc, _node_prefs->tz_offset, ntp::isEnabled());
   }
 #endif
 
   void poll() override {
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
     if (_page == HomePage::TIME &&
         _timeSnapshot.update(*_rtc, _node_prefs->tz_offset, ntp::isEnabled(), ntp::replyCount())) {
       _task->requestRefresh();
@@ -587,7 +588,7 @@ public:
         display.drawTextCentered(display.width() / 2, y, "discover: " PRESS_LABEL);
       }
 #endif
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
     } else if (_page == HomePage::TIME) {
       timepage::draw(display, _timeSnapshot.utc, _timeSnapshot.offset, _timeSnapshot.ntpEnabled);
       return REFRESH_ON_EVENT;
@@ -670,12 +671,11 @@ public:
       return true;
     }
 #endif
-#ifdef COMPANION_WIFI_NTP
+#if MESH_NTP
     if (c == KEY_ENTER && _page == HomePage::TIME) {
       if (ntp::requestSync()) {
-        stationIdle().wake(millis());
         _timeSnapshot.syncRequested(ntp::replyCount());
-        _task->showAlert(WiFi.status() == WL_CONNECTED ? "Sync requested" : "Waiting for Wi-Fi", 1500);
+        _task->showAlert(networkReady() ? "Sync requested" : "Waiting for network", 1500);
       }
       return true;
     }

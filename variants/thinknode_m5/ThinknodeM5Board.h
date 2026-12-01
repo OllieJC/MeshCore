@@ -12,11 +12,6 @@ class ThinknodeM5Board : public ESP32Board {
 public:
 
   void begin();
-#ifdef COMPANION_WIFI_NTP
-  void attachDynamicPrefs(KeyValueStore* prefs);
-  void loop() override;
-  bool handleCommand(const char* command, uint32_t timestamp, char* reply) override;
-#endif
   uint16_t getBattMilliVolts() override;
   const char* getManufacturerName() const override ;
 

@@ -1,4 +1,4 @@
-#include <helpers/WebConsoleControl.h>
+#include <helpers/NetworkServices.h>
 #include "MyMesh.h"
 
 #include <Arduino.h> // needed for PlatformIO
@@ -1021,7 +1021,7 @@ void MyMesh::begin() {
   radio_driver.setTxPower(_prefs.tx_power_dbm);
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
 
-  meshWebLoadPreferences(_prefs.getCustom());
+  loadNetworkPreferences(_prefs);
   board.attachDynamicPrefs(_prefs.getCustom());
 
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
@@ -2121,9 +2121,8 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
-  // hook for variant-specific CLI processing
-  if (meshWebCommand(command, reply) || board.handleCommand(command, sender_timestamp, reply)) {
-    if (_prefs.isDirty()) { savePrefs(); }
+  if (networkCommand(command, reply) || board.handleCommand(command, sender_timestamp, reply)) {
+    if (_prefs.isDirty() && !savePrefsChecked()) strcpy(reply, "Error saving node preferences");
     return true;
   }
 
@@ -2160,11 +2159,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
 #ifdef ENABLE_WIFI_INTERFACE
-  if (!strcmp(command, "wifi wake")) {
-    stationIdle().wake(millis());
-    strcpy(reply, "OK - requested Wi-Fi wake");
-    return true;
+  if (memcmp(command, "set wifi.enabled ", 17) == 0) {
+    command = atoi(&command[17]) ? "set wifi on" : "set wifi off";
   }
+  if (stationCommand(command, reply, _prefs.wifi, [this] { return savePrefsChecked(); })) return true;
   if (memcmp(command, "set wifi.ssid ", 14) == 0) {
     StrHelper::strncpy(_prefs.wifi.ssid, &command[14], sizeof(_prefs.wifi.ssid));
     savePrefs();
@@ -2190,12 +2188,6 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
   if (strcmp(command, "get wifi.ssid") == 0) {
     sprintf(reply, "> %s", _prefs.wifi.network()[0] ? _prefs.wifi.network() : "(not set)");
-    return true;
-  }
-  if (memcmp(command, "set wifi.enabled ", 17) == 0) {
-    _prefs.wifi.enabled = atoi(&command[17]) ? 1 : 0;
-    savePrefs();
-    sprintf(reply, "> wifi.enabled is now %d (reboot to apply)", _prefs.wifi.enabled);
     return true;
   }
   if (strcmp(command, "get wifi.enabled") == 0) {

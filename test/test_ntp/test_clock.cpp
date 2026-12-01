@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include <helpers/ntp/NtpClock.h>
+#include <helpers/NtpClock.h>
 
 class TestClock : public mesh::RTCClock {
 public:

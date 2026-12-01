@@ -2,6 +2,7 @@
 #include "../../nrf52/EthernetMac.h"
 #include <SPI.h>
 #include <EthernetUdp.h>
+#include <helpers/NetworkInterfaces.h>
 
 #define PIN_SPI1_MISO (29) // (0 + 29)
 #define PIN_SPI1_MOSI (30) // (0 + 30)
@@ -68,6 +69,7 @@ bool RAK13800EthernetInterface::begin() {
   server.begin();
   ETHERNET_DEBUG_PRINTLN("listening on TCP port: %d", ETHERNET_TCP_PORT);
 
+  ethernetListeningPort().store(ETHERNET_TCP_PORT);
   return true;
 }
 

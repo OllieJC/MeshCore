@@ -136,38 +136,33 @@ void loop() {
 }
 
 bool command(const char* cmd, char* reply) {
-  if (!strcmp(cmd, "eth.status")) {
-    int n = sprintf(reply, "Ethernet %s, driver ", setting.enabled ? "on" : "off");
+  const bool wasEnabled = setting.enabled;
+  if (!strcmp(cmd, "eth") || !strcmp(cmd, "eth.status")) {
+    CliBuf out(reply, CLI_REPLY_MAX);
+    out.add("Ethernet %s, driver ", setting.enabled ? "on" : "off");
     if (inFlight != EthernetWatch::None) {
-      strcpy(reply + n, inFlight == EthernetWatch::Start ? "starting" : "stopping");
+      out.addStr(inFlight == EthernetWatch::Start ? "starting" : "stopping");
       return true;
     }
     int bits = WiFi.getStatusBits();
-    const char* state = (bits & ETH_STARTED_BIT) ? "started" : "stopped";
-    n += sprintf(reply + n, "%s", state);
+    out.addStr((bits & ETH_STARTED_BIT) ? "started" : "stopped");
     if (lastError != ESP_OK) {
-      sprintf(reply + n, ", %s: %s", stage, esp_err_to_name(lastError));
+      out.add(", %s: %s", stage, esp_err_to_name(lastError));
     } else if (bits & ETH_CONNECTED_BIT) {
       eth_speed_t speed;
       if (driver && esp_eth_ioctl(driver, ETH_CMD_G_SPEED, &speed) == ESP_OK)
-        n += sprintf(reply + n, ", %u Mbps", speed == ETH_SPEED_100M ? 100 : 10);
-      if (bits & ETH_HAS_IP_BIT) sprintf(reply + n, ", %s:%u", ETH.localIP().toString().c_str(), port);
-      else strcpy(reply + n, ", waiting for DHCP");
-    } else if (bits & ETH_STARTED_BIT) strcpy(reply + n, ", link down");
+        out.add(", %u Mbps", speed == ETH_SPEED_100M ? 100 : 10);
+      if (bits & ETH_HAS_IP_BIT) out.add(", %s:%u", ETH.localIP().toString().c_str(), port);
+      else out.addStr(", waiting for DHCP");
+    } else if (bits & ETH_STARTED_BIT) out.addStr(", link down");
   } else if (!strcmp(cmd, "eth restart")) {
     if (!setting.enabled) strcpy(reply, "Ethernet is off. Use set eth on");
     else {
       watch.schedule(millis() + 500, true);
       strcpy(reply, "OK - Ethernet restart scheduled");
     }
-  } else if (!strncmp(cmd, "set eth ", 8)) {
-    const char* value = cmd + 8;
-    if (strcmp(value, "on") && strcmp(value, "off")) strcpy(reply, "Usage: set eth on|off");
-    else if (!setting.set(!strcmp(value, "on"))) strcpy(reply, "Error saving Ethernet setting");
-    else {
-      watch.schedule(millis() + 500);
-      sprintf(reply, "OK - Ethernet %s", value);
-    }
+  } else if (setting.command(cmd, reply)) {
+    if (setting.enabled != wasEnabled) watch.schedule(millis() + 500);
   } else return false;
   return true;
 }

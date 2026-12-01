@@ -9,6 +9,7 @@
 #include <helpers/IdentityStore.h>
 #include <PsychicMqttClient.h>
 #include <atomic>
+#include <helpers/wifi/StationSettings.h>
 #include <freertos/FreeRTOS.h>
 
 #include "../simple_repeater/PersistUtil.h"
@@ -111,12 +112,10 @@ class MQTTObserver {
   MQTTObserverRawStager _raw_stager;
   BrokerRuntime _brokers[MQTT_OBSERVER_MAX_BROKERS];
   bool _wifi_started;
-#if MESH_WEB
-  std::atomic<bool> _webIdle{false};
-#endif
+  std::atomic<uint8_t> _wifi_mode{StationValues::OnDemand};
   std::atomic<bool> _recover_requested;   // reset the Wi-Fi station and reconnect
   std::atomic<bool> _station_request;     // online fetch requested the station
-  std::atomic<bool> _web_station_hold;    // console or OTA uploader, held until reboot
+  std::atomic<bool> _ota_station_hold;    // legacy OTA uploader, held until reboot
   uint32_t _queue_disconnected_since;
   uint32_t _last_ntp_request;
   char _device_id[2 * PUB_KEY_SIZE + 1];
@@ -159,11 +158,11 @@ public:
   MQTTObserver();
 #if MESH_WEB
   void webNetwork(char (&network)[33], const char* ssid, const char* password);
-  void setWebStationIdle(bool idle) { _webIdle.store(idle); }
 #endif
 
   void begin(FILESYSTEM* fs, mesh::LocalIdentity* identity, const char* origin,
-             const char* model, const char* firmware, float freq, float bw, uint8_t sf, uint8_t cr);
+             const char* model, const char* firmware, float freq, float bw, uint8_t sf, uint8_t cr, uint8_t wifiMode);
+  void setWifiMode(uint8_t mode) { _wifi_mode.store(mode); }
   void setStatusStatsFn(StatusStatsFn fn, void* context);
   void loop();
   void setRadio(float freq, float bw, uint8_t sf, uint8_t cr);

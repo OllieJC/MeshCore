@@ -3,9 +3,9 @@
 #include "MeshWeb.h"
 #include <helpers/NetworkSetting.h>
 #include <helpers/WebConsoleControl.h>
-#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#include <helpers/NetworkInterfaces.h>
+#if MESH_HAS_WIFI_STATION
 #include <helpers/wifi/WifiIdle.h>
-#define WEB_STATION_ACTIVITY
 #endif
 #if MESH_WEB_TLS
 #include "WebTls.h"
@@ -34,11 +34,6 @@ constexpr uint16_t webPort = 80;
   #endif
   static WiFiServer server(webPort);
   static WiFiClient client;
-  #if defined(ETHERNET_USE_ESP32_EMAC)
-    #include <ETH.h>
-  #elif defined(ETHERNET_USE_CH390)
-    #include <ESP32_CH390.h>
-  #endif
 #endif
 
 namespace {
@@ -48,7 +43,7 @@ WebLogin webLogin;
 NetworkSetting web("web");
 uint32_t opened, nextProbe, lastAccept;
 bool listening, active, otaActive;
-#ifdef WEB_STATION_ACTIVITY
+#if MESH_HAS_WIFI_STATION
 bool wifiClient;
 #endif
 char headers[400];
@@ -61,18 +56,6 @@ const WebFirmware* rebootAfterReply;
 size_t received;
 uint32_t lastByte;
 FirmwareTargetCheck targetCheck;
-
-bool networkReady() {
-#if defined(NRF52_PLATFORM)
-  return Ethernet.localIP() != IPAddress() && Ethernet.linkStatus() != LinkOFF;
-#elif defined(ETHERNET_USE_ESP32_EMAC)
-  return (ETH.linkUp() && ETH.localIP() != IPAddress()) || WiFi.status() == WL_CONNECTED;
-#elif defined(ETHERNET_USE_CH390)
-  return CH390.localIP() != IPAddress() || WiFi.status() == WL_CONNECTED;
-#else
-  return WiFi.status() == WL_CONNECTED;
-#endif
-}
 
 #if MESH_WEB_TLS
 HttpRedirect redirect;
@@ -295,28 +278,26 @@ void dispatch(const WebCredentials& credentials, WebApi api, const WebFirmware* 
 }
 }
 
+#if MESH_HAS_WIFI_STATION
+bool meshWebSendingWifiReply() { return active && wifiClient && sending; }
+#endif
+
 bool meshWebUpdating() { return webLogin.active() || uploading || rebootAfterReply; }
 
 void meshWebLoadPreferences(KeyValueStore* prefs) { web.load(prefs); }
 
 bool meshWebCommand(const char* command, char* reply) {
   if (!strcmp(command, "web")) {
-    if (listening && web.enabled && !otaActive) sprintf(reply, "Web console included, on, listening on port %u", webPort);
-    else sprintf(reply, "Web console included, %s", !web.enabled ? "off" :
+    if (listening && web.enabled && !otaActive) snprintf(reply, CLI_REPLY_MAX, "Web console included, on, listening on port %u", webPort);
+    else snprintf(reply, CLI_REPLY_MAX, "Web console included, %s", !web.enabled ? "off" :
                  otaActive ? "on, port 80 reserved for OTA" : "on, waiting for network or listener");
 #if MESH_WEB_TLS
   } else if (!strcmp(command, "web fingerprint")) {
     if (!WebTls::fingerprint(reply)) strcpy(reply, "Open the HTTPS console once to initialise its certificate");
 #endif
-  } else if (!strncmp(command, "set web ", 8)) {
-    const char* value = command + 8;
-    if (strcmp(value, "on") && strcmp(value, "off")) strcpy(reply, "Usage: set web on|off");
-    else if (!web.set(!strcmp(value, "on"))) strcpy(reply, "Error saving web setting");
-    else {
-      if (!web.enabled) stopListening();
-      nextProbe = millis();
-      sprintf(reply, "OK - web %s", value);
-    }
+  } else if (web.command(command, reply)) {
+    if (!web.enabled) stopListening();
+    nextProbe = millis();
   } else return false;
   return true;
 }
@@ -331,7 +312,7 @@ void meshWebStartOTA() {
 
 void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmware* firmware) {
   const uint32_t now = millis();
-#ifdef WEB_STATION_ACTIVITY
+#if MESH_HAS_WIFI_STATION
   if (otaActive) stationIdle().activity(now);  // The legacy OTA listener owns this connection.
 #endif
   if (!web.enabled || otaActive) {
@@ -359,7 +340,7 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
 #endif
   }
 #if MESH_WEB_TLS
-#ifdef WEB_STATION_ACTIVITY
+#if MESH_HAS_WIFI_STATION
   if (redirect.poll(now) && redirect.localIP() == WiFi.localIP()) stationIdle().activity(now);
 #else
   redirect.poll(now);
@@ -377,7 +358,7 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
 #endif
     if (!client) return;
     if (!networkReady()) { client.stop(); return; }
-#ifdef WEB_STATION_ACTIVITY
+#if MESH_HAS_WIFI_STATION
     wifiClient = client.localIP() == WiFi.localIP();
 #endif
 #if MESH_WEB_TLS
@@ -406,7 +387,7 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
     return;
   }
   if (!client.connected() || (uploading ? now - lastByte >= 15000 || now - opened >= 600000 : now - opened >= (webLogin.active() ? 30000u : 5000u))) { closeClient(); return; }
-#ifdef WEB_STATION_ACTIVITY
+#if MESH_HAS_WIFI_STATION
   if (wifiClient) stationIdle().activity(now);
 #endif
   if (sending) {

@@ -1,0 +1,17 @@
+# Web console
+
+Wi-Fi station and Ethernet builds include the web console by default. Run `wifi` or `eth` in the node CLI to find its IP address, then open `http://<node-ip>/` on the same LAN. Run `web` to check whether the console is listening.
+
+Sign in with the admin password or, when offered, the active Bluetooth pairing PIN. The node needs the correct UTC time for sign-in. Use NTP or set its clock through a local connection. Use HTTP only on a trusted LAN. Anyone who captures the sign-in hash or session cookie can reuse it.
+
+Use **Terminal** for CLI commands and **Settings** to configure the services in your build. Companions also offer chat, contacts and an optional map. See the [network commands and build flags](cli_commands.md#network-services).
+
+## HTTPS
+
+For TLS 1.2 on an ESP32 web build, run `git submodule update --init lib/MeshBearSSL/upstream` and add `-DMESH_WEB_TLS=1` to the target’s build flags. HTTP then redirects to HTTPS.
+
+The node creates a self-signed certificate on the first HTTPS connection. Before signing in, compare its SHA-256 fingerprint with `web fingerprint` over USB. To install your own certificate and private key, open **Settings → HTTPS certificate**.
+
+## Firmware
+
+On builds that support network updates, open **Firmware** and upload the application `.bin` for the displayed target. Use the merged image for a full USB flash. The tab also provides a command-line upload example. After reboot, check the running version.

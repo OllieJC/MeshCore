@@ -144,13 +144,12 @@ automatically. Do not run two things that fight over the Wi-Fi interface.
 hotspot. It needs no broker for that: with Wi-Fi credentials stored it brings
 the station up itself (waiting up to 10 s for the association) even when both
 broker slots are off, and leaves the link up so the page keeps answering. That
-link is RAM-only: the reboot that ends an OTA session returns the node to
-Wi-Fi off, and `get wifi.status` shows the address while it is up. Without
+OTA request lasts until reboot, when the saved Wi-Fi setting takes over. Without
 credentials, or when the station does not associate, the command falls back to
 the usual hotspot. Note that `start ota` waits for that association, so the
 loop is busy for a few seconds while it runs.
 
-On console-enabled builds, `web start` brings up the saved Wi-Fi station until reboot for browser configuration, including when both brokers are off. Open the address from `get wifi.status` over HTTP on port 80. [Network console guide](./docs/web-console.md).
+With a saved SSID, `set wifi on` brings up the station even with both brokers off and wakes it from idle. `set wifi off` disconnects it even with a broker enabled. Both settings persist across reboots. Run `wifi` to find the node’s address. [Network console guide](./docs/web_console.md).
 
 The observer gets UTC from NTP before it connects anywhere. The default server
 is `pool.ntp.org` with `time.google.com` and `time.cloudflare.com` as fallbacks;

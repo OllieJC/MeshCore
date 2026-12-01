@@ -11,7 +11,7 @@ namespace {
 class TimeDisplay : public DisplayDriver {
 public:
   std::vector<std::string> lines;
-  TimeDisplay() : DisplayDriver(128, 128) {}
+  explicit TimeDisplay(int height = 128) : DisplayDriver(128, height) {}
   bool isOn() override { return true; }
   void turnOn() override {}
   void turnOff() override {}
@@ -20,7 +20,7 @@ public:
   void endFrame() override {}
   void setTextSize(int) override {}
   void setColor(ColorVal) override {}
-  void setCursor(int, int) override {}
+  void setCursor(int, int y) override { EXPECT_GE(y, 17); EXPECT_LE(y + 8, height()); }
   uint16_t getTextWidth(const char*) override { return 0; }
   void print(const char* text) override { lines.emplace_back(text); }
   void fillRect(int, int, int, int) override {}
@@ -104,6 +104,13 @@ TEST(TimePage, NegativeOffsetWrapsBackAndDisabledNtpHidesAction) {
   timepage::draw(display, newYear + 60, -5, false);
   EXPECT_EQ(display.lines, (std::vector<std::string>{
     "Time (UTC-5)", "19:01", std::to_string(nextYear - 1) + "-12-31"}));
+}
+
+TEST(TimePage, TimeAndSyncPromptFitAShortDisplay) {
+  TimeDisplay display(64);
+  timepage::draw(display, newYear, 0, true);
+  ASSERT_EQ(display.lines.size(), 4u);
+  EXPECT_EQ(display.lines.back(), "ntp sync: long press");
 }
 
 TEST(TimePage, UnsetClockCanStillRequestSync) {

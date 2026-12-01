@@ -1,12 +1,11 @@
+#include <helpers/NetworkServices.h>
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 
 #include "MyMesh.h"
 
-#ifdef ETHERNET_ENABLED
-  #define ETHERNET_CLI_BANNER "MeshCore Room Server CLI"
-  #include <helpers/nrf52/EthernetCLI.h>
-#endif
+#define ETHERNET_CLI_BANNER "MeshCore Room Server CLI"
+#include "../network_console/EthernetConsole.h"
 
 #ifdef DISPLAY_CLASS
   #include "UITask.h"
@@ -25,9 +24,6 @@ void halt() {
 }
 
 static char command[MAX_POST_TEXT_LEN+1];
-#ifdef ETHERNET_ENABLED
-static char ethernet_command[MAX_POST_TEXT_LEN+1];
-#endif
 
 void setup() {
   Serial.begin(115200);
@@ -82,9 +78,6 @@ void setup() {
   mesh::Utils::printHex(Serial, the_mesh.self_id.pub_key, PUB_KEY_SIZE); Serial.println();
 
   command[0] = 0;
-#ifdef ETHERNET_ENABLED
-  ethernet_command[0] = 0;
-#endif
 
   sensors.begin();
 
@@ -95,7 +88,7 @@ void setup() {
 #endif
 
 #ifdef ETHERNET_ENABLED
-  ethernet_start_task();
+  startEthernetConsole();
 #endif
 
   // send out initial zero hop Advertisement to the mesh
@@ -108,10 +101,7 @@ void setup() {
 
 void loop() {
 #if MESH_WEB
-  #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
-  if (ethernet_running)
-  #endif
-    serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
+  serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,
@@ -138,13 +128,7 @@ void loop() {
     command[len - 1] = 0;  // replace newline with C string null terminator
     char reply[160];
     reply[0] = 0;
-#ifdef ETHERNET_ENABLED
-    if (!ethernet_handle_command(command, reply)) {
-      the_mesh.handleCommand(0, command, reply);
-    }
-#else
-    the_mesh.handleCommand(0, command, reply);  // NOTE: there is no sender_timestamp via serial!
-#endif
+    the_mesh.handleCommand(0, command, reply);
     if (reply[0]) {
       Serial.print("  -> "); Serial.println(reply);
     }
@@ -153,16 +137,7 @@ void loop() {
   }
 
 #ifdef ETHERNET_ENABLED
-  ethernet_loop_maintain();
-  if (ethernet_read_line(ethernet_command, sizeof(ethernet_command))) {
-    char reply[160];
-    reply[0] = 0;
-    if (!ethernet_handle_command(ethernet_command, reply)) {
-      the_mesh.handleCommand(0, ethernet_command, reply);
-    }
-    ethernet_send_reply(reply);
-    ethernet_command[0] = 0;
-  }
+  pollEthernetConsole<sizeof(command)>(the_mesh);
 #endif
 
   the_mesh.loop();
@@ -171,6 +146,9 @@ void loop() {
   ui_task.loop();
 #endif
   rtc_clock.tick();
+#if MESH_NTP
+  ntp::loop(rtc_clock);
+#endif
   board.loop();
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();

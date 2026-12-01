@@ -78,5 +78,5 @@ to stop including the coordinates.
 ## Ethernet time sync
 
 Ethernet builds sync by default using DHCP option 42 or `pool.ntp.org` if DHCP
-supplies no NTP server. On the repeater, use `ntp status` to check, `ntp sync`
-to request a sync, or `ntp off` and `ntp on` to save your preference.
+supplies no NTP server. On the repeater, use `ntp` to check, `ntp sync`
+to request a sync, or `set ntp off` and `set ntp on` to save your preference.

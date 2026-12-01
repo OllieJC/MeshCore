@@ -1,4 +1,4 @@
-#include <helpers/WebConsoleControl.h>
+#include <helpers/NetworkServices.h>
 #include <helpers/CLIOutput.h>
 #include "MyMesh.h"
 #include <helpers/PowerProfile.h>
@@ -1254,10 +1254,11 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+  loadNetworkPreferences(_prefs);
   radio2.begin(_fs);
 #ifdef WITH_MQTT_OBSERVER
   mqttObserver.begin(_fs, &self_id, _prefs.node_name, board.getManufacturerName(),
-                     FIRMWARE_VERSION, _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+                     FIRMWARE_VERSION, _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr, _prefs.wifi.enabled);
   mqttObserver.setStatusStatsFn(mqttStatusStats, this);
 #endif
   acl.load(_fs, self_id);
@@ -1328,7 +1329,6 @@ void MyMesh::begin(FILESYSTEM *fs) {
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
                      radio_driver.getRxBoostedGainMode() ? "Enabled" : "Disabled");
 
-  meshWebLoadPreferences(_prefs.getCustom());
   board.attachDynamicPrefs(_prefs.getCustom());
 
   updateAdvertTimer();
@@ -1657,7 +1657,8 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     }
   }
 #ifdef WITH_MQTT_OBSERVER
-  else if (mqttObserver.handleCommand(command, reply)) {
+  else if (stationCommand(command, reply, _prefs.wifi, [this] { return savePrefsChecked(); }) ||
+           mqttObserver.handleCommand(command, reply)) {
     // observer configuration and status commands
   }
 #endif

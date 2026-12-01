@@ -8,7 +8,6 @@ class OlimexPoEBoard : public ESP32Board {
 public:
   const char* getManufacturerName() const override { return "Olimex ESP32-PoE (Wio-SX1262)"; }
 #ifdef ETHERNET_ENABLED
-  void begin();
   void attachDynamicPrefs(KeyValueStore* prefs);
   void loop() override;
   bool handleCommand(const char* command, uint32_t timestamp, char* reply) override;

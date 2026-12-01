@@ -3,9 +3,7 @@
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #endif
 #ifdef ETHERNET_ENABLED
-#include <ETH.h>
 #include "OlimexEthernet.h"
-#include <helpers/ntp/NtpClock.h>
 #endif
 #ifdef BLE_PIN_CODE
 #include <esp_bt.h>
@@ -31,28 +29,16 @@ EnvironmentSensorManager sensors;
 #endif
 
 #ifdef ETHERNET_ENABLED
-static bool ntpNetworkReady() {
-  return (WiFi.getStatusBits() & ETH_HAS_IP_BIT) != 0;
-}
-
-void OlimexPoEBoard::begin() {
-  ESP32Board::begin();
-  ntp::begin(RTC_TIME_MIN);
-}
-
 void OlimexPoEBoard::attachDynamicPrefs(KeyValueStore* prefs) {
   olimexEth::configure(prefs);
-  ntp::loadPreferences(prefs);
 }
 
 void OlimexPoEBoard::loop() {
   olimexEth::loop();
-  ntp::loop(rtc_clock, ntpNetworkReady());
 }
 
 bool OlimexPoEBoard::handleCommand(const char* command, uint32_t timestamp, char* reply) {
-  return olimexEth::command(command, reply) ||
-         ntp::handleCommand(command, reply, 157, ntpNetworkReady() ? nullptr : "Ethernet");
+  return olimexEth::command(command, reply);
 }
 #endif
 

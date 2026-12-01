@@ -268,8 +268,8 @@ public:
     return _prefs.advert_interval == 0 && _prefs.flood_advert_interval == 0;
   }
 
-  bool savePrefsChecked() { return _cli.savePrefs(_fs); }
-  void savePrefs() override { savePrefsChecked(); }
+  bool savePrefsChecked() override { return _cli.savePrefs(_fs); }
+  void savePrefs() { savePrefsChecked(); }
 
   void sendFloodScoped(const TransportKey& scope, mesh::Packet* pkt, uint32_t delay_millis, uint8_t path_hash_size);
 

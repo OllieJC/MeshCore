@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
-#include <helpers/NetworkSetting.h>
-#include <helpers/WebConsoleControl.h>
+#include <helpers/NetworkServices.h>
 #include "../../variants/olimex_esp32_poe/EthernetWatch.h"
 
 TEST(NetworkControl, RetriesStoppedDriverWithBackoffAndDoesNotCycleHealthyDriver) {
@@ -88,23 +87,51 @@ TEST(NetworkControl, SwitchPersistsAndFailedWriteLeavesItsStateIntact) {
       return writable;
     }
   } store;
-  NetworkSetting setting("web");
+  BootNetworkSetting setting("web");
   setting.load(&store);
   EXPECT_TRUE(setting.enabled);
-  EXPECT_TRUE(setting.set(false));
-  NetworkSetting restarted("web");
+  char reply[CLI_REPLY_MAX];
+  EXPECT_TRUE(setting.command("set web off", reply));
+  EXPECT_TRUE(setting.active);
+  EXPECT_FALSE(setting.enabled);
+  EXPECT_STRNE(setting.pending(), "");
+  BootNetworkSetting restarted("web");
   restarted.load(&store);
   EXPECT_FALSE(restarted.enabled);
+  EXPECT_FALSE(restarted.active);
+  EXPECT_STREQ(restarted.pending(), "");
   store.writable = false;
   EXPECT_FALSE(restarted.set(true));
   EXPECT_FALSE(restarted.enabled);
 }
 
+TEST(NetworkControl, SwitchCommandsMatchWholeNamesAndOnlyPersistOnOrOff) {
+  for (const char* name : {"web", "wifi", "ntp", "eth"}) {
+    std::string prefix = std::string("set ") + name;
+    NetworkSetting setting(name);
+    char reply[CLI_REPLY_MAX] = {};
+    EXPECT_FALSE(setting.command((prefix + ".ssid on").c_str(), reply));
+    EXPECT_FALSE(setting.command((prefix + "x on").c_str(), reply));
+    for (const char* value : {"", " maybe", " on more"}) {
+      ASSERT_TRUE(setting.command((prefix + value).c_str(), reply));
+      EXPECT_EQ(std::string(reply), "Usage: " + prefix + " on|off");
+      EXPECT_TRUE(setting.enabled);
+    }
+    ASSERT_TRUE(setting.command((prefix + " off").c_str(), reply));
+    EXPECT_TRUE(setting.enabled);  // No writable preference store.
+    EXPECT_NE(strstr(reply, "Error saving"), nullptr);
+  }
+}
+
 #if !MESH_WEB
-TEST(NetworkControl, CompiledOutBuildReportsWebAndHasNoSwitch) {
-  char reply[80] = {};
-  EXPECT_TRUE(meshWebCommand("web", reply));
-  EXPECT_NE(strstr(reply, "not included"), nullptr);
-  EXPECT_FALSE(meshWebCommand("set web on", reply));
+TEST(NetworkControl, BareCommandsReportCompiledOutServices) {
+  char reply[CLI_REPLY_MAX] = {};
+  for (const char* cmd : {"web", "wifi", "ntp", "eth", "eth.status",
+                          "set web on", "set wifi off", "set ntp off", "set eth on"}) {
+    EXPECT_TRUE(networkCommand(cmd, reply));
+    EXPECT_NE(strstr(reply, "not included"), nullptr);
+  }
+  EXPECT_FALSE(networkCommand("set wifi.ssid home", reply));
+  EXPECT_FALSE(networkCommand("ether", reply));
 }
 #endif

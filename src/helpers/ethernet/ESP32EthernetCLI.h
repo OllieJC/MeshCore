@@ -1,6 +1,6 @@
 #pragma once
 
-#include <ETH.h>
+#include <helpers/NetworkInterfaces.h>
 #include <WiFi.h>
 #include "EthernetCLIInput.h"
 
@@ -17,7 +17,7 @@ public:
   explicit ESP32EthernetCLI(uint16_t port) : port(port), server(port) {}
 
   bool readCommand(char* command, size_t capacity, const char* password) {
-    IPAddress ip = ETH.linkUp() ? ETH.localIP() : IPAddress();
+    IPAddress ip = ethernetAddress();
     if (ip != address) {
       client.stop();
       server.end();
@@ -46,7 +46,7 @@ public:
       } else {
         client = incoming;
         input = EthernetCLIInput();
-        client.println("MeshCore Repeater CLI");
+        client.println(ETHERNET_CLI_BANNER);
         client.println("Password:");
       }
     }

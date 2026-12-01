@@ -170,7 +170,10 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
         // ready for next frame
         resetReceivedFrameHeader();
 #ifdef ENABLE_WIFI_INTERFACE
-        stationIdle().activity(millis());
+#ifdef ETHERNET_ENABLED
+        if (client.localIP() == WiFi.localIP())
+#endif
+          stationIdle().activity(millis());
 #endif
         return frame_length;
 

@@ -1,4 +1,5 @@
-- ESP32 web builds can opt into a BearSSL TLS 1.2 console with `MESH_WEB_TLS=1`. Port 80 redirects to HTTPS. Each node generates a persistent certificate, and Settings accepts a replacement certificate and key. [HTTPS setup](./docs/web-console.md#optional-https-on-esp32).
+- Network CLI commands use `web`, `wifi`, `ntp` and `eth` for status and `set <service> on|off` to persist changes. `set wifi on` also wakes an idle station. Both Wi-Fi switches apply without rebooting. `eth.status` also reports Ethernet status. [Network commands](./docs/cli_commands.md#network-services).
+- ESP32 web builds can opt into a BearSSL TLS 1.2 console with `MESH_WEB_TLS=1`. Port 80 redirects to HTTPS. Each node generates a persistent certificate, and Settings accepts a replacement certificate and key. [HTTPS setup](./docs/web_console.md#https).
 - The Firmware tab shows one Bash upload example and mentions the Bluetooth PIN only on nodes that accept it.
 - The web Terminal recalls the five most recent distinct commands with the up and down arrow keys.
 - The Olimex ESP32-PoE repeater now resets the Wio-SX1262 on GPIO0 at startup. Existing repeater builds wired to ESP_EN need the RST jumper moved from EXT1 pin 4 to pin 5. [Wiring guide](./variants/olimex_esp32_poe/README.md#wiring).
@@ -6,10 +7,10 @@
 - Companion web builds accept `password <value>` in the paired Bluetooth local CLI and signed-in web Terminal to set or change the saved admin password.
 - Companion contact cards open from Chat, Contacts and a single click on a map pin. Chat highlights user mentions. They show the saved contact details and support favouriting, deletion, map navigation and direct chat.
 - The companion web console groups channels and direct messages into conversations, saves chat history in the browser and includes Favourites in Contacts and Map.
-- The web console has a Firmware tab with build details and authenticated application uploads on compatible devices. A command-line uploader accepts the admin password or active Bluetooth PIN and verifies the image before reboot. [Firmware guide](./docs/web-console.md#firmware).
+- The web console has a Firmware tab with build details and authenticated application uploads on compatible devices. A command-line uploader accepts the admin password or active Bluetooth PIN and verifies the image before reboot. [Firmware guide](./docs/web_console.md#firmware).
 - Olimex Ethernet reports driver, link and DHCP status and supports restart and saved on/off settings. It checks the driver every 60 seconds and retries a failed start after 60 seconds. Starts and stops run in the background so the radio loop stays responsive. The web console has independent CLI status and a saved on/off setting.
 - Web-console sign-in and direct firmware uploads accept an OpenSSL SHA-512-crypt hash of the admin password or active Bluetooth PIN in a single request. The console uses an 18-hour signed cookie that survives reboots once the node clock is set.
-- Wi-Fi and Ethernet builds include a browser console on port 80 with CLI access, radio settings, sensor readings and role-specific repeater or companion views. The sign-in form lists the credentials enabled on the node. [Network console guide](./docs/web-console.md).
+- Wi-Fi and Ethernet builds include a browser console on port 80 with CLI access, radio settings, sensor readings and role-specific repeater or companion views. The sign-in form lists the credentials enabled on the node. [Network console guide](./docs/web_console.md).
 - Repeaters resume listening before packet logging and stay awake for delayed
   forwards and active transmissions. Olimex Ethernet builds also accept NTP
   corrections when the clock is ahead. The Olimex repeater schedules server

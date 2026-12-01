@@ -1,3 +1,4 @@
+#include <helpers/NetworkServices.h>
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 
@@ -8,15 +9,8 @@
   static UITask ui_task(board, display);
 #endif
 
-#ifdef ETHERNET_ENABLED
-  #define ETHERNET_CLI_BANNER "MeshCore Repeater CLI"
-  #ifdef ETHERNET_USE_ESP32_EMAC
-    #include <helpers/ethernet/ESP32EthernetCLI.h>
-    static ESP32EthernetCLI ethernet_cli(ETHERNET_TCP_PORT);
-  #else
-    #include <helpers/nrf52/EthernetCLI.h>
-  #endif
-#endif
+#define ETHERNET_CLI_BANNER "MeshCore Repeater CLI"
+#include "../network_console/EthernetConsole.h"
 
 StdRNG fast_rng;
 SimpleMeshTables tables;
@@ -31,9 +25,6 @@ void halt() {
 }
 
 static char command[160];
-#ifdef ETHERNET_ENABLED
-static char ethernet_command[160];
-#endif
 
 // For power saving
 unsigned long POWERSAVING_FIRSTSLEEP_SECS = 120; // The first sleep (if enabled) from boot
@@ -119,9 +110,6 @@ void setup() {
   mesh::Utils::printHex(Serial, the_mesh.self_id.pub_key, PUB_KEY_SIZE); Serial.println();
 
   command[0] = 0;
-#ifdef ETHERNET_ENABLED
-  ethernet_command[0] = 0;
-#endif
 
   sensors.begin();
 
@@ -131,8 +119,8 @@ void setup() {
   ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION);
 #endif
 
-#if defined(ETHERNET_ENABLED) && !defined(ETHERNET_USE_ESP32_EMAC)
-  ethernet_start_task();
+#ifdef ETHERNET_ENABLED
+  startEthernetConsole();
 #endif
 
   // send out initial zero hop Advertisement to the mesh
@@ -145,15 +133,12 @@ void setup() {
 
 void loop() {
 #if MESH_WEB
-  #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
-  if (ethernet_running)
-  #endif
-    serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
-#ifdef WITH_MQTT_OBSERVER
-    const auto& wifi = the_mesh.getNodePrefs()->wifi;
-    auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
-    if (change != WifiIdle::None) the_mesh.observer().setWebStationIdle(change == WifiIdle::Sleep);
+  serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif
+#ifdef WITH_MQTT_OBSERVER
+  const auto& wifi = the_mesh.getNodePrefs()->wifi;
+  auto change = wifi.poll([] { return board.getBattMilliVolts(); });
+  if (change != WifiIdle::None) the_mesh.observer().setWifiMode(wifi.modeFor(change));
 #endif
   // Handle Serial CLI
   int len = strlen(command);
@@ -183,13 +168,7 @@ void loop() {
     command[len - 1] = 0;  // replace newline with C string null terminator
     char reply[160];
     reply[0] = 0;
-#if defined(ETHERNET_ENABLED) && !defined(ETHERNET_USE_ESP32_EMAC)
-    if (!ethernet_handle_command(command, reply)) {
-      the_mesh.handleCommand(0, command, reply);
-    }
-#else
-    the_mesh.handleCommand(0, command, reply);  // NOTE: there is no sender_timestamp via serial!
-#endif
+    the_mesh.handleCommand(0, command, reply);
     if (reply[0]) {
       Serial.print("  -> "); Serial.println(reply);
     }
@@ -199,23 +178,8 @@ void loop() {
 
   board.loop();   // let the board feed its watchdog, run periodic housekeeping
 
-#if defined(ETHERNET_USE_ESP32_EMAC)
-  if (ethernet_cli.readCommand(ethernet_command, sizeof(ethernet_command), the_mesh.getNodePrefs()->password)) {
-    char reply[160] = {};
-    the_mesh.handleCommand(0, ethernet_command, reply);
-    ethernet_cli.sendReply(reply);
-  }
-#elif defined(ETHERNET_ENABLED)
-  ethernet_loop_maintain();
-  if (ethernet_read_line(ethernet_command, sizeof(ethernet_command))) {
-    char reply[160];
-    reply[0] = 0;
-    if (!ethernet_handle_command(ethernet_command, reply)) {
-      the_mesh.handleCommand(0, ethernet_command, reply);
-    }
-    ethernet_send_reply(reply);
-    ethernet_command[0] = 0;
-  }
+#ifdef ETHERNET_ENABLED
+  pollEthernetConsole<sizeof(command)>(the_mesh);
 #endif
 
 #if defined(PIN_USER_BTN) && defined(_SEEED_SENSECAP_SOLAR_H_) && !defined(DISPLAY_CLASS)
@@ -239,6 +203,9 @@ void loop() {
   ui_task.loop();
 #endif
   rtc_clock.tick();
+#if MESH_NTP
+  ntp::loop(rtc_clock);
+#endif
 
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();

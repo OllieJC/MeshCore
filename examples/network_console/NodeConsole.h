@@ -24,7 +24,7 @@ inline uint32_t webBootId() {
 #endif
 
 #include "FirmwareConsole.h"
-#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if MESH_HAS_WIFI_STATION
 #include "WifiConsole.h"
 #endif
 
@@ -35,7 +35,7 @@ WebCredentials credentials() {
 #if defined(WEB_COMPANION) && defined(BLE_PIN_CODE)
   pin = the_mesh.getBLEPin();
 #endif
-#if defined(ETHERNET_USE_ESP32_EMAC) && defined(WEB_REPEATER)
+#ifdef WEB_REQUIRE_CONFIGURED_PASSWORD
   if (!EthernetCLIInput::passwordConfigured(password)) password = nullptr;
 #endif
   const uint32_t now = rtc_clock.getCurrentTime();
@@ -55,9 +55,6 @@ void command(const char* line, char* reply) {
 #elif defined(WEB_SENSOR)
   the_mesh.handleCommand(nullptr, 0, input, reply);
 #else
-  #if defined(ETHERNET_ENABLED) && defined(NRF52_PLATFORM)
-    if (ethernet_handle_command(input, reply)) return;
-  #endif
   the_mesh.handleCommand(0, input, reply);
 #endif
 }
@@ -67,7 +64,7 @@ void snapshot(JsonDocument& out) {
   out["name"] = prefs->node_name;
   out["board"] = board.getManufacturerName();
   out["tx"] = prefs->tx_power_dbm;
-#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if MESH_HAS_WIFI_STATION
   out["wifiSettings"] = true;
 #endif
 #if defined(WEB_REPEATER)
@@ -108,7 +105,7 @@ void snapshot(JsonDocument& out) {
 }
 
 const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
-#if defined(ENABLE_WIFI_INTERFACE) || defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if MESH_HAS_WIFI_STATION
   if (!strcmp(path, "/api/wifi")) return wifiSettings(in, out);
 #endif
   if (!strcmp(path, "/api/advert")) {

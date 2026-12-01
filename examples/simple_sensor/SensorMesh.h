@@ -59,8 +59,8 @@ public:
   const char* getRole() override { return FIRMWARE_ROLE; }
   const char* getNodeName() { return _prefs.node_name; }
   NodePrefs* getNodePrefs() { return &_prefs; }
-  bool savePrefsChecked() { return _cli.savePrefs(_fs); }
-  void savePrefs() override { savePrefsChecked(); }
+  bool savePrefsChecked() override { return _cli.savePrefs(_fs); }
+  void savePrefs() { savePrefsChecked(); }
   bool formatFileSystem() override;
   void sendSelfAdvertisement(int delay_millis, bool flood) override;
   void updateAdvertTimer() override;

@@ -1,4 +1,4 @@
-#include <helpers/WebConsoleControl.h>
+#include <helpers/NetworkServices.h>
 #include <Arduino.h>
 #include "CommonCLI.h"
 #include "PowerProfile.h"
@@ -162,12 +162,13 @@ bool CommonCLI::savePrefs(FILESYSTEM* fs) {
 
 #define MIN_LOCAL_ADVERT_INTERVAL   60
 
-void CommonCLI::savePrefs() {
+bool CommonCLI::savePrefs() {
   if (_prefs->advert_interval * 2 < MIN_LOCAL_ADVERT_INTERVAL) {
     _prefs->advert_interval = 0;  // turn it off, now that device has been manually configured
   }
-  _callbacks->savePrefs();
+  if (!_callbacks->savePrefsChecked()) return false;
   _prefs->clearDirty();
+  return true;
 }
 
 uint8_t CommonCLI::buildAdvertData(uint8_t node_type, uint8_t* app_data) {
@@ -188,9 +189,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       if (_prefs->getRadioPrefs()->isDirty()) { savePrefs(); }
       return;
     }
-    // hook for variant-specific CLI processing
-    if (meshWebCommand(command, reply) || _board->handleCommand(command, sender_timestamp, reply)) {
-      if (_prefs->isDirty()) { savePrefs(); }
+    if (networkCommand(command, reply) || _board->handleCommand(command, sender_timestamp, reply)) {
+      if (_prefs->isDirty() && !savePrefs()) strcpy(reply, "Error saving node preferences");
       return;
     }
 

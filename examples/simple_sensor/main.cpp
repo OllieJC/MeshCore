@@ -1,3 +1,4 @@
+#include <helpers/NetworkServices.h>
 #include "SensorMesh.h"
 #ifdef WEB_WIFI_STATION
 #include <WiFi.h>
@@ -41,6 +42,9 @@ protected:
   }
 
   bool handleCustomCommand(uint32_t sender_timestamp, char* command, char* reply) override {
+#ifdef WEB_WIFI_STATION
+    if (stationCommand(command, reply, getNodePrefs()->wifi, [this] { return savePrefsChecked(); })) return true;
+#endif
     if (strcmp(command, "magic") == 0) {    // example 'custom' command handling
       strcpy(reply, "**Magic now done**");
       return true;   // handled
@@ -122,7 +126,7 @@ void setup() {
 
   the_mesh.begin(fs);
 #ifdef WEB_WIFI_STATION
-  startStation(the_mesh.getNodePrefs()->wifi);
+  if (the_mesh.getNodePrefs()->wifi.enabled) startStation(the_mesh.getNodePrefs()->wifi);
 #endif
 
 #ifdef DISPLAY_CLASS
@@ -141,9 +145,11 @@ void loop() {
 #endif
 #ifdef WEB_WIFI_STATION
   const auto& wifi = the_mesh.getNodePrefs()->wifi;
-  auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
-  if (change == WifiIdle::Sleep) WiFi.disconnect(true, false);
-  if (change == WifiIdle::Wake) startStation(wifi);
+  auto change = wifi.poll([] { return board.getBattMilliVolts(); });
+  if (change == WifiIdle::Sleep) WiFi.enableSTA(false);
+  if (change == WifiIdle::Wake && !(WiFi.getMode() & WIFI_MODE_STA)) {
+    startStation(wifi);
+  }
 #endif
   int len = strlen(command);
   // `command` must stay NUL-terminated within its bounds. If it ever isn't,
@@ -185,6 +191,9 @@ void loop() {
   ui_task.loop();
 #endif
   rtc_clock.tick();
+#if MESH_NTP
+  ntp::loop(rtc_clock);
+#endif
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
 #endif

@@ -43,14 +43,15 @@ public:
 
 inline void draw(DisplayDriver& display, uint32_t utc, int8_t offsetHours, bool ntpEnabled) {
   const int center = display.width() / 2;
+  const bool compact = display.height() < 112;
   char text[20];
   display.setColor(UIColor::primary_txt);
   display.setTextSize(1);
   if (offsetHours == 0) {
-    display.drawTextCentered(center, 32, "Time (UTC)");
+    display.drawTextCentered(center, compact ? 19 : 32, "Time (UTC)");
   } else {
     snprintf(text, sizeof(text), "Time (UTC%+d)", offsetHours);
-    display.drawTextCentered(center, 32, text);
+    display.drawTextCentered(center, compact ? 19 : 32, text);
   }
 
   const int64_t localSeconds = int64_t(utc) + offsetHours * 3600;
@@ -58,19 +59,19 @@ inline void draw(DisplayDriver& display, uint32_t utc, int8_t offsetHours, bool 
   struct tm calendar;
   if (utc >= meshclock::buildEpoch() && local == localSeconds && gmtime_r(&local, &calendar)) {
     strftime(text, sizeof(text), "%H:%M", &calendar);
-    display.setTextSize(3);
-    display.drawTextCentered(center, 58, text);
+    display.setTextSize(compact ? 1 : 3);
+    display.drawTextCentered(center, compact ? 30 : 58, text);
     strftime(text, sizeof(text), "%Y-%m-%d", &calendar);
     display.setTextSize(1);
-    display.drawTextCentered(center, 78, text);
+    display.drawTextCentered(center, compact ? 41 : 78, text);
   } else {
-    display.drawTextCentered(center, 64, "Time not set");
+    display.drawTextCentered(center, compact ? 34 : 64, "Time not set");
   }
 
   if (ntpEnabled) {
     display.setTextSize(1);
     display.setColor(UIColor::secondary_txt);
-    display.drawTextCentered(center, 101, "ntp sync: long press");
+    display.drawTextCentered(center, compact ? 53 : 101, "ntp sync: long press");
   }
 }
 

@@ -1,27 +1,36 @@
+#include <helpers/NetworkConfig.h>
+#if MESH_NTP
 #include "NtpClock.h"
 
 #include <Arduino.h>
 #include <atomic>
 #include <esp_netif.h>
 #include <esp_sntp.h>
-#include <helpers/KeyValueStore.h>
+#include <helpers/NetworkSetting.h>
+#include <helpers/NetworkInterfaces.h>
+#include <target.h>
+#if MESH_HAS_WIFI_STATION
+#include <helpers/wifi/WifiIdle.h>
+#endif
 #include <lwip/apps/sntp.h>
 #include <lwip/dns.h>
 #include <lwip/tcpip.h>
 
 namespace {
 constexpr char fallbackHost[] = "pool.ntp.org";
-constexpr uint8_t fallbackSlot = CONFIG_LWIP_DHCP_MAX_NTP_SERVERS;
-static_assert(fallbackSlot < SNTP_MAX_SERVERS, "SNTP needs a slot after the DHCP servers");
+// Reserve a separate fallback slot when the SDK accepts DHCP NTP servers.
+#if LWIP_DHCP_GET_NTP_SRV && LWIP_DHCP_MAX_NTP_SERVERS < SNTP_MAX_SERVERS
+constexpr uint8_t fallbackSlot = LWIP_DHCP_MAX_NTP_SERVERS;
+#else
+constexpr uint8_t fallbackSlot = 0;
+#endif
 
 enum NtpRequest : uintptr_t { Online = 1, Enabled = 2, SyncNow = 4 };
 
-KeyValueStore* prefs = nullptr;
+NetworkSetting setting("ntp");
 bool available = false;
-bool enabled = true;
 bool syncNow = false;
 uint32_t nextPoll = 0;
-int64_t minimumEpoch = 0;
 ntp::LastReply last;
 uint32_t acceptedReplies = 0;
 std::atomic<uint32_t> receivedTime{0};
@@ -52,7 +61,7 @@ void pollNtp(void* arg) {
     return;
   }
 
-  const bool hasDhcp = !ip_addr_isany(sntp_getserver(0));
+  const bool hasDhcp = fallbackSlot && !ip_addr_isany(sntp_getserver(0));
   const uint32_t now = sys_now();
   if (!hasDhcp && !resolving && ((request & SyncNow) || static_cast<int32_t>(now - nextLookup) >= 0)) {
     // Resolve outside SNTP so stopping SNTP cannot leave it with a pending DNS callback.
@@ -76,26 +85,21 @@ void pollNtp(void* arg) {
 
 // Apply NTP replies through the MeshCore clock on the firmware loop.
 extern "C" void sntp_sync_time(struct timeval* time) {
-  if (time->tv_sec >= minimumEpoch) receivedTime.store(static_cast<uint32_t>(time->tv_sec));
+  if (time->tv_sec >= RTC_TIME_MIN) receivedTime.store(static_cast<uint32_t>(time->tv_sec));
 }
 
 namespace ntp {
 
-void begin(uint32_t minEpoch) {
-  minimumEpoch = minEpoch;
+void begin(KeyValueStore* prefs) {
+  setting.load(prefs);
   available = esp_netif_init() == ESP_OK;
-  if (available) esp_sntp_servermode_dhcp(true);
-}
-
-void loadPreferences(KeyValueStore* store) {
-  prefs = store;
-  char value[8] = {};
-  enabled = !prefs || !prefs->getByKey("ntp", value, sizeof(value) - 1) || strcmp(value, "off") != 0;
-  nextPoll = millis();
+#if LWIP_DHCP_GET_NTP_SRV
+  if (available && fallbackSlot) esp_sntp_servermode_dhcp(true);
+#endif
 }
 
 bool isEnabled() {
-  return available && enabled;
+  return available && setting.enabled;
 }
 
 uint32_t replyCount() {
@@ -105,57 +109,55 @@ uint32_t replyCount() {
 bool requestSync() {
   if (!isEnabled()) return false;
   syncNow = true;
+#if MESH_HAS_WIFI_STATION
+  stationIdle().wake(millis());
+#endif
   nextPoll = millis();
   return true;
 }
 
-void loop(mesh::RTCClock& clock, bool networkReady) {
+void loop(mesh::RTCClock& clock) {
   if (!available) return;
   const uint32_t time = receivedTime.exchange(0);
-  if (enabled && networkReady && time) {
+  if (setting.enabled && time && networkReady()) {
     last.accept(clock, time);
     ++acceptedReplies;
   }
 
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - nextPoll) < 0) return;
-  const uintptr_t request = (networkReady ? Online : 0) | (enabled ? Enabled : 0)
+  const bool online = networkReady();
+  const uintptr_t request = (online ? Online : 0) | (setting.enabled ? Enabled : 0)
                             | (syncNow ? SyncNow : 0);
-  if (tcpip_try_callback(pollNtp, reinterpret_cast<void*>(request)) == ERR_OK && networkReady) syncNow = false;
+  if (tcpip_try_callback(pollNtp, reinterpret_cast<void*>(request)) == ERR_OK && online) syncNow = false;
   nextPoll = now + 1000;
 }
 
-bool handleCommand(const char* command, char* reply, size_t replySize, const char* waitingFor) {
-  if (strcmp(command, "ntp") == 0 || strcmp(command, "ntp status") == 0) {
+bool handleCommand(const char* command, char* reply, size_t replySize) {
+  const bool wasEnabled = setting.enabled;
+  if (strcmp(command, "ntp") == 0) {
     if (!available) snprintf(reply, replySize, "NTP unavailable");
-    else if (!enabled) snprintf(reply, replySize, "NTP off");
-    else if (waitingFor) snprintf(reply, replySize, "NTP on, waiting for %s", waitingFor);
+    else if (!setting.enabled) snprintf(reply, replySize, "NTP off");
+    else if (!networkReady()) snprintf(reply, replySize, "NTP on, waiting for network");
     else if (!last.received) snprintf(reply, replySize, "NTP on, waiting for server");
     else {
       snprintf(reply, replySize, "NTP on, last reply %lu UTC epoch", (unsigned long)last.received);
     }
-  } else if (strcmp(command, "ntp on") == 0 || strcmp(command, "ntp off") == 0) {
-    const bool turnOn = strcmp(command, "ntp on") == 0;
-    if (!available) snprintf(reply, replySize, "NTP unavailable");
-    else if (enabled != turnOn && (!prefs || !prefs->setByKey("ntp", turnOn ? "on" : "off"))) {
-      snprintf(reply, replySize, "Error saving NTP setting");
-    } else {
-      if (enabled != turnOn) {
-        enabled = turnOn;
-        last = {};
-        receivedTime.exchange(0);
-        syncNow = false;
-        nextPoll = millis();
-      }
-      snprintf(reply, replySize, "OK - NTP %s", turnOn ? "on" : "off");
+  } else if (setting.command(command, reply)) {
+    if (wasEnabled != setting.enabled) {
+      last = {};
+      receivedTime.exchange(0);
+      syncNow = false;
+      nextPoll = millis();
     }
   } else if (strcmp(command, "ntp sync") == 0) {
     if (requestSync()) snprintf(reply, replySize, "OK - NTP sync requested");
     else if (!available) snprintf(reply, replySize, "NTP unavailable");
-    else snprintf(reply, replySize, "Enable NTP with ntp on");
+    else snprintf(reply, replySize, "Enable NTP with set ntp on");
   } else {
     return false;
   }
   return true;
 }
 }
+#endif

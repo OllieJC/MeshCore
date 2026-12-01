@@ -1,3 +1,4 @@
+#include <helpers/NetworkServices.h>
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 #include "MyMesh.h"
@@ -127,7 +128,12 @@ void halt() {
 
 /* WIFI RECONNECT TRACKERS */
 #ifdef ENABLE_WIFI_INTERFACE
+  #ifdef ESP32
+  #include <atomic>
+  std::atomic<bool> wifi_needs_reconnect{false};  // Wi-Fi events run on a separate task.
+  #else
   bool wifi_needs_reconnect = false;
+  #endif
   unsigned long last_wifi_reconnect_attempt = 0;
   bool wifi_was_connected = false;
   bool wifi_enabled = false;
@@ -144,15 +150,17 @@ void halt() {
     last_wifi_reconnect_attempt = millis();
     wifi_interface.begin(TCP_PORT);
     wifi_interface.enable();
+    interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
     wifi_enabled = true;
     stationIdle().activity(millis());
   }
 
   void stopWifi() {
+    interface_manager.removeInterface(&wifi_interface);
     wifi_interface.stop();
 #ifdef ESP32
     WiFi.setAutoReconnect(false);
-    WiFi.disconnect(true, false);
+    WiFi.enableSTA(false);
     board.setInhibitSleep(false);
 #else
     WiFi.disconnect(true);
@@ -241,25 +249,20 @@ void setup() {
 
 // add wifi interface
 #ifdef ENABLE_WIFI_INTERFACE
-  if (the_mesh.getNodePrefs()->wifi.enabled && the_mesh.getNodePrefs()->wifi.network()[0]) {
-#if defined(ESP32)
-    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info){
-        if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
-            WIFI_DEBUG_PRINTLN("WiFi disconnected (reason=%s). Flagging for reconnect...",
-              WiFi.disconnectReasonName((wifi_err_reason_t)info.wifi_sta_disconnected.reason));
-            wifi_needs_reconnect = true;
-        } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
-            WIFI_DEBUG_PRINTLN("WiFi connected successfully!");
-            wifi_needs_reconnect = false;
-        }
-    });
-#endif
-
-    startWifi();
-    interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
-  } else {
-    WIFI_DEBUG_PRINTLN("wifi disabled");
-  }
+  #if defined(ESP32)
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info){
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      WIFI_DEBUG_PRINTLN("WiFi disconnected (reason=%s). Flagging for reconnect...",
+        WiFi.disconnectReasonName((wifi_err_reason_t)info.wifi_sta_disconnected.reason));
+      wifi_needs_reconnect = true;
+    } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+      WIFI_DEBUG_PRINTLN("WiFi connected successfully!");
+      wifi_needs_reconnect = false;
+    }
+  });
+  #endif
+  const auto& wifi = the_mesh.getNodePrefs()->wifi;
+  if (wifi.enabled && *wifi.network()) startWifi();
 #endif
 
 // add usb interface
@@ -270,8 +273,13 @@ void setup() {
 
 // add ethernet interface
 #if defined(ETHERNET_ENABLED)
-  ethernet_interface.begin();
-  interface_manager.addInterface(InterfaceType::Ethernet, &ethernet_interface);
+#ifndef ETHERNET_USE_ESP32_EMAC
+  if (bootEthernet().active)
+#endif
+  {
+    ethernet_interface.begin();
+    interface_manager.addInterface(InterfaceType::Ethernet, &ethernet_interface);
+  }
 #endif
 
 // add hardware serial interface
@@ -308,6 +316,9 @@ void loop() {
   ui_task.loop();
 #endif
   rtc_clock.tick();
+#if MESH_NTP
+  ntp::loop(rtc_clock);
+#endif
   board.loop();
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
@@ -321,11 +332,9 @@ void loop() {
 
 #ifdef ENABLE_WIFI_INTERFACE
   const auto& wifi = the_mesh.getNodePrefs()->wifi;
-  if (wifi.enabled && wifi.network()[0]) {
-    auto change = stationIdle().poll(millis(), wifi.minutes, wifi.keepOnMv, [] { return board.getBattMilliVolts(); });
-    if (change == WifiIdle::Sleep && wifi_enabled) stopWifi();
-    if (change == WifiIdle::Wake && !wifi_enabled) startWifi();
-  }
+  auto change = wifi.poll([] { return board.getBattMilliVolts(); });
+  if (change == WifiIdle::Sleep && wifi_enabled) stopWifi();
+  if (change == WifiIdle::Wake && !wifi_enabled && *wifi.network()) startWifi();
   if (wifi_enabled) {
     // RP2040 has no WiFi event callbacks, so poll the link state instead
   #if defined(RP2040_PLATFORM)

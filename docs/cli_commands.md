@@ -1,6 +1,6 @@
 # CLI Commands
 
-This document provides an overview of CLI commands that can be sent to MeshCore Repeaters, Room Servers and Sensors.
+This reference covers repeaters, room servers and sensors. The network section also covers companion builds.
 
 ## Navigation
 
@@ -19,7 +19,7 @@ This document provides an overview of CLI commands that can be sent to MeshCore 
   - [GPS](#gps-when-gps-support-is-compiled-in)
   - [Sensors](#sensors-when-sensor-support-is-compiled-in)
   - [Bridge](#bridge-when-bridge-support-is-compiled-in)
-  - [Ethernet](#ethernet-when-ethernet-support-is-compiled-in)
+  - [Network services](#network-services)
 
 ---
 
@@ -376,11 +376,9 @@ This document provides an overview of CLI commands that can be sent to MeshCore 
 **Parameters:**
 - `new_password`: New admin password
 
-**Set by build flag:** `ADMIN_PASSWORD`
+**Build default:** `ADMIN_PASSWORD` sets the initial password. Server builds normally use `password`. Companion web builds start with an unset password unless the build supplies one.
 
-**Default:** Server builds normally use `password`. Companion web builds use `ADMIN_PASSWORD` when supplied and otherwise start with an unset admin password.
-
-**Companion web builds** accept this command from the paired Bluetooth local CLI, the signed-in web Terminal, and USB. The password takes 1 to 15 bytes. Enter `password` for usage. A successful change returns `OK`.
+**Companions:** `MESH_WEB=1` enables this command over USB, paired Bluetooth, and the signed-in web Terminal. The password takes 1 to 15 bytes.
 
 **Server roles** echo the updated password in their CLI reply.
 
@@ -1177,24 +1175,21 @@ region save
 
 ---
 
-### Ethernet (when Ethernet support is compiled in)
+### Network services
 
-Ethernet support is available on RAK4631 boards with a RAK13800 (W5100S) Ethernet module. Use the `_ethernet` firmware variants (e.g. `RAK_4631_repeater_ethernet`) to enable this feature.
+Enter a service name to see its status. Switch settings persist across reboots. If you turn off your current connection, use another CLI transport to enable it again. In PlatformIO, prefix each build flag below with `-D`.
 
----
+| Status command | Saved switch | PlatformIO build flag | Takes effect |
+| --- | --- | --- | --- |
+| `web` | `set web on`, `set web off` | `MESH_WEB=1` is the default on Wi-Fi station and Ethernet builds. Set `MESH_WEB=0` to omit it. | Immediately |
+| `wifi` | `set wifi on`, `set wifi off` | `ENABLE_WIFI_INTERFACE` (companion), `WEB_WIFI_STATION` (sensor), or `WITH_MQTT_OBSERVER` (repeater) | Immediately. Enabling also wakes idle Wi-Fi. |
+| `ntp` | `set ntp on`, `set ntp off` | `MESH_NTP=1` on ESP32 network builds. MQTT observers use their own client via `WITH_MQTT_OBSERVER`. | Immediately for the network clock, at reboot for observers |
+| `eth`, `eth.status` | `set eth on`, `set eth off` | `ETHERNET_ENABLED` with the target’s Ethernet driver | Scheduled immediately for managed ESP32 EMAC, at reboot for other drivers |
 
-#### View Ethernet connection status
-**Usage:**
-- `eth.status`
+- `web fingerprint` prints the HTTPS certificate’s SHA-256 fingerprint. Requires `MESH_WEB_TLS=1` on an ESP32 web build.
+- `ntp sync` requests a time update and wakes idle Wi-Fi if needed. Requires `MESH_NTP=1`.
+- `eth restart` restarts the managed Ethernet driver and DHCP. Requires `ETHERNET_USE_ESP32_EMAC`.
 
-**Output:**
-- `ETH: <ip>:<port>` when connected (e.g. `ETH: 192.168.1.50:23`)
-- `ETH: not connected` when Ethernet is not active
+Wi-Fi companions and MQTT observers accept `set wifi.ssid <ssid>` and `set wifi.pwd <password>`. Read them with `get wifi.ssid` and `get wifi.pwd` (prints the password). Companions also support `set wifi.clear` to clear saved credentials, `get wifi.ip`, `get wifi.status`, `get wifi.enabled`, and `set wifi.enabled <0|1>`. See the [observer Wi-Fi settings](../MQTT_OBSERVER.md#wi-fi-and-time) for observer-specific commands.
 
-**Notes:**
-- Available on repeater and room server firmware only. Companion radio ethernet firmware does not expose a CLI.
-- The Ethernet interface obtains an IP address via DHCP automatically on boot.
-- A TCP server listens on port 23 (default) for CLI connections.
-- Connect with any TCP client (e.g. `nc`, PuTTY) to access the same CLI available over serial.
-
----
+For browser sign-in, certificates and firmware uploads, see the [web console guide](web_console.md).

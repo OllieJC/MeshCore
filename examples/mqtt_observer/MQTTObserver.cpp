@@ -9,6 +9,7 @@
 #include <WiFi.h>
 #include <freertos/task.h>
 #include <esp_wifi.h>
+#include <helpers/NetworkServices.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/platform.h>
@@ -101,7 +102,7 @@ MQTTObserver::MQTTObserver()
       _runtime_config{}, _work_config{}, _io_config{}, _save_record{}, _load_record{},
       _config_mux(portMUX_INITIALIZER_UNLOCKED), _queue_mux(portMUX_INITIALIZER_UNLOCKED),
       _queue(), _raw_stager(), _brokers{}, _wifi_started(false),
-      _recover_requested(false), _station_request(false), _web_station_hold(false),
+      _recover_requested(false), _station_request(false), _ota_station_hold(false),
       _queue_disconnected_since(0), _last_ntp_request(0),
       _device_id{}, _json{},
       _state(STATE_OFF), _save_state(), _received(0), _published(0),
@@ -114,7 +115,8 @@ MQTTObserver::MQTTObserver()
 
 void MQTTObserver::begin(FILESYSTEM* fs, mesh::LocalIdentity* identity, const char* origin,
                          const char* model, const char* firmware, float freq, float bw,
-                         uint8_t sf, uint8_t cr) {
+                         uint8_t sf, uint8_t cr, uint8_t wifiMode) {
+  setWifiMode(wifiMode);
   _fs = fs;
   _identity = identity;
   _origin_source = origin;
@@ -235,13 +237,13 @@ bool MQTTObserver::saveConfig() {
 }
 
 bool MQTTObserver::needsAwake() const {
-  // Only a slot the worker would actually try to bring up may hold the radio
-  // awake — a half-configured one (no SSID, or an {iata} topic without an
-  // IATA) connects to nothing and would otherwise block powersaving forever.
+  if (stationIdle().switchPending()) return true;
+  const uint8_t mode = _wifi_mode.load();
+  // An explicit station request or a ready broker can hold the radio awake.
   portENTER_CRITICAL(&_config_mux);
-  bool configured = false;
+  bool configured = mode == StationValues::On && _config.wifi_ssid[0];
   for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++)
-    configured = configured || ready(_config, i);
+    configured = configured || (mode != StationValues::Off && ready(_config, i));
   portEXIT_CRITICAL(&_config_mux);
   State state = _state.load(std::memory_order_relaxed);
   return configured || state == STATE_WIFI || state == STATE_TIME ||
@@ -624,17 +626,10 @@ void MQTTObserver::worker() {
     for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++)
       have_ready_broker = have_ready_broker || ready(_work_config, i);
 
-    // A ready broker owns the station; a consumer (the web uploader or a
-    // release download) can request it on its own. With neither, Wi-Fi stays
-    // down. Both cases share the join and NTP path below, so the clock is set
-    // whenever the station is up, broker or not.
-    const bool requested = _station_request.load(std::memory_order_relaxed) ||
-                           (_web_station_hold.load(std::memory_order_relaxed)
-#if MESH_WEB
-                            && !_webIdle.load()
-#endif
-                           );
-    bool station_wanted = MQTTObserverOtaStationPolicy::stationWanted(
+    const uint8_t wifiMode = _wifi_mode.load();
+    const bool requested = wifiMode == StationValues::On || _station_request.load(std::memory_order_relaxed) ||
+                           _ota_station_hold.load(std::memory_order_relaxed);
+    bool station_wanted = wifiMode != StationValues::Off && MQTTObserverOtaStationPolicy::stationWanted(
         have_ready_broker, requested, _work_config.wifi_ssid[0]);
     if (!station_wanted) {
       for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++) {
@@ -701,7 +696,7 @@ void MQTTObserver::worker() {
     }
 
     const char* ntp_server = _work_config.ntp_server[0] ? _work_config.ntp_server : "pool.ntp.org";
-    if (strcmp(active_ntp_server, ntp_server) != 0) {
+    if (observerNtp().active && strcmp(active_ntp_server, ntp_server) != 0) {
       strncpy(active_ntp_server, ntp_server, sizeof(active_ntp_server) - 1);
       active_ntp_server[sizeof(active_ntp_server) - 1] = 0;
       configTime(0, 0, active_ntp_server, "time.google.com", "time.cloudflare.com");
@@ -709,7 +704,7 @@ void MQTTObserver::worker() {
     }
     time_t epoch = time(nullptr);
     if (epoch < static_cast<time_t>(kMinimumValidTime)) {
-      if (!_last_ntp_request || static_cast<uint32_t>(now - _last_ntp_request) >= 30000) {
+      if (observerNtp().active && (!_last_ntp_request || static_cast<uint32_t>(now - _last_ntp_request) >= 30000)) {
         configTime(0, 0, ntp_server, "time.google.com", "time.cloudflare.com");
         _last_ntp_request = now ? now : 1;
       }
@@ -1102,20 +1097,6 @@ void MQTTObserver::webNetwork(char (&network)[33], const char* ssid, const char*
 
 bool MQTTObserver::handleCommand(char* command, char* reply) {
   if (!command || !reply) return false;
-#if MESH_WEB
-  if (strcmp(command, "web start") == 0) {
-    portENTER_CRITICAL(&_config_mux);
-    bool configured = _config.wifi_ssid[0] != 0;
-    portEXIT_CRITICAL(&_config_mux);
-    if (configured) {
-      stationIdle().wake(millis());
-      _webIdle.store(false);
-      _web_station_hold.store(true, std::memory_order_relaxed);
-    }
-    strcpy(reply, configured ? "OK - check get wifi.status for address" : "Err - set wifi.ssid first");
-    return true;
-  }
-#endif
   if (strcmp(command, "mqtt recover") == 0) {
     // Diagnostic/manual recovery: rejoin the Wi-Fi station so both slots get
     // fresh TCP/TLS state without rebooting the repeater.
@@ -1131,7 +1112,7 @@ bool MQTTObserver::handleCommand(char* command, char* reply) {
     portENTER_CRITICAL(&_config_mux);
     bool have_credentials = _config.wifi_ssid[0] != 0;
     portEXIT_CRITICAL(&_config_mux);
-    if (MQTTObserverOtaStationPolicy::wantsStation(have_credentials,
+    if (_wifi_mode.load() != StationValues::Off && MQTTObserverOtaStationPolicy::wantsStation(have_credentials,
                                                   WiFi.status() == WL_CONNECTED)) {
       if (MQTTObserverOtaStationPolicy::isOnlineFetchCommand(command)) {
         _station_request.store(true, std::memory_order_relaxed);
@@ -1139,9 +1120,8 @@ bool MQTTObserver::handleCommand(char* command, char* reply) {
         // The uploader keeps its link until reboot, independent of online OTA.
 #if MESH_WEB
         stationIdle().wake(millis());
-        _webIdle.store(false);
 #endif
-        _web_station_hold.store(true, std::memory_order_relaxed);
+        _ota_station_hold.store(true, std::memory_order_relaxed);
         uint32_t started = millis();
         while (WiFi.status() != WL_CONNECTED &&
                millis() - started < MQTTObserverOtaStationPolicy::kAssociateTimeoutMs) {
