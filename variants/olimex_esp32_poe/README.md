@@ -53,8 +53,8 @@ flags and capture USB serial at 115200 baud. The first 90 seconds of TX
 records include the requested length, expected airtime, elapsed time, DIO1
 edges and chip status. In `end`, the high byte is SX1262 status and the low
 two bytes are IRQ flags. `ffffffff` means BUSY prevented a status read.
-After a timeout in TX mode, the trace waits briefly for a late interrupt
-before normal cleanup. This build also queues one local boot probe on an
+After a TX timeout the trace watches DIO1 for at most one maximum-length
+frame plus 250 ms, capped at four seconds, before normal cleanup. This build also queues one local boot probe on an
 ordinary reboot so it can be compared with OTA. Only a pending update can
 trigger rollback.
 

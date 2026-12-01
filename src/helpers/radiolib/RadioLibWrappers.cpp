@@ -42,20 +42,23 @@ static void traceTx(PhysicalLayer& radio, const char* result, int rc) {
   if (millis() > 90000) return;
   const uint32_t elapsed = millis() - txStartMs, edges = dioEdges - txStartEdges;
   const int dio = digitalRead(P_LORA_DIO_1), busy = digitalRead(P_LORA_BUSY);
+  // BUSY can be transient at the dispatcher deadline. Keep the pin sample
+  // above and wait at most 5 ms for a readable status.
+  const uint32_t fromUs = micros();
+  while (digitalRead(P_LORA_BUSY) && micros() - fromUs < 5000) delayMicroseconds(10);
   const uint32_t end = traceChip(radio);
   auto& chip = static_cast<SX1262&>(radio);
-  const int errors = busy ? -1 : chip.getDeviceErrors();
+  const int errors = end == UINT32_MAX ? -1 : chip.getDeviceErrors();
   uint8_t length = 0;
-  const int chipLength = !busy && chip.readRegister(RADIOLIB_SX126X_REG_PAYLOAD_LENGTH, &length, 1) == RADIOLIB_ERR_NONE ? length : -1;
+  const int chipLength = end != UINT32_MAX && chip.readRegister(RADIOLIB_SX126X_REG_PAYLOAD_LENGTH, &length, 1) == RADIOLIB_ERR_NONE ? length : -1;
   Serial.printf("OTA TX %s t=%lu len=%u rc=%d air_ms=%lu elapsed_ms=%lu edges=%lu dio=%d busy=%d end=%06lx errors=%d chip_len=%d\n",
                 result, (unsigned long)txStartMs, txBytes, rc, (unsigned long)txAirMs,
                 (unsigned long)elapsed, (unsigned long)edges, dio, busy, (unsigned long)end, errors, chipLength);
   // The dispatcher has already failed this TX. Observe DIO1 before cleanup so
   // a late completion is distinguishable from one that never arrives.
-  if ((state & ~STATE_INT_READY) == STATE_TX_WAIT &&
-      ((end >> 16) & 0x70) == RADIOLIB_SX126X_STATUS_MODE_TX) {
+  if ((state & ~STATE_INT_READY) == STATE_TX_WAIT) {
     const uint32_t from = millis();
-    const uint32_t limit = chip.getTimeOnAir(255) / 1000 + 100;
+    const uint32_t limit = min(uint32_t(4000), uint32_t(chip.getTimeOnAir(255) / 1000 + 250));
     while (millis() - from < limit && dioEdges == txStartEdges) delay(1);
     const uint32_t lateMs = millis() - txStartMs;
     Serial.printf("OTA TX late elapsed_ms=%lu chip=%06lx edges=%lu\n", (unsigned long)lateMs,
