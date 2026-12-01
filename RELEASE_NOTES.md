@@ -1,3 +1,4 @@
+- The web console uses browser-native hashing on HTTPS and a smaller offline fallback on plain HTTP for sign-in and firmware uploads.
 - Network CLI commands use `web`, `wifi`, `ntp` and `eth` for status and `set <service> on|off` to persist changes. `set wifi on` also wakes an idle station. Both Wi-Fi switches apply without rebooting. `eth.status` also reports Ethernet status. [Network commands](./docs/cli_commands.md#network-services).
 - ESP32 web builds can opt into a BearSSL TLS 1.2 console with `MESH_WEB_TLS=1`. Port 80 redirects to HTTPS. Each node generates a persistent certificate, and Settings accepts a replacement certificate and key. [HTTPS setup](./docs/web_console.md#https).
 - The Firmware tab shows one Bash upload example and mentions the Bluetooth PIN only on nodes that accept it.

@@ -170,11 +170,10 @@ window.addEventListener('message',async function init(event){
   } catch(e) {status.textContent='Map unavailable. '+e.message;}
 });
 </script></template>
-<script src="vendor/js-sha512/sha512.min.js"></script>
+<script src="vendor/noble-hashes/sha2.min.js"></script>
 <script src="sha512crypt.js"></script>
 <script src="chat.js"></script>
 <script src="contact-card.js"></script>
-<script src="vendor/js-sha256/sha256.min.js"></script>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
@@ -509,7 +508,7 @@ form('upload',async () => {
   const receipt = {ack:false,lost:false,error:null};
   try {
     status.textContent = 'Calculating checksum…';
-    const digest = sha256(await file.arrayBuffer());
+    const digest = await firmwareHash(file);
     if (epoch !== sessionEpoch) return;
     status.textContent = 'Checking the running firmware…';
     const before = await api('/firmware',{},AbortSignal.timeout(8000));
