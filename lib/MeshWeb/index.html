@@ -240,6 +240,7 @@ function signedOut(options) {
   clearTimeout(poll);
   closeContactCard();
   state = null; offset = 0; contactPages.clear(); clearChatSession();
+  recentCommands = []; recallDepth = 0; commandDraft = '';
   listFilters.reset(); mapFilters.reset();
   closeMap(); el('wifiPrefs').reset();
   el('app').hidden = el('logout').hidden = true;
@@ -563,16 +564,38 @@ form('radio',async () => {
   const data = await api('',{commands,state:true}); showState(data);
   el('notice').textContent = data.replies.join(' · ');
 });
+const commandInput = el('cmd');
+let recentCommands = [], recallDepth = 0, commandDraft = '';
+commandInput.oninput = () => { recallDepth = 0; commandDraft = ''; };
+commandInput.onkeydown = event => {
+  const {key} = event;
+  if (!recentCommands.length || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (key === 'ArrowUp') {
+    if (!recallDepth) commandDraft = commandInput.value;
+    recallDepth = Math.min(recallDepth + 1, recentCommands.length);
+  } else if (key === 'ArrowDown' && recallDepth) {
+    recallDepth--;
+  } else return;
+  event.preventDefault();
+  commandInput.value = recallDepth ? recentCommands[recallDepth - 1] : commandDraft;
+  commandInput.setSelectionRange(commandInput.value.length, commandInput.value.length);
+};
 form('term',async () => {
-  const cmd = el('cmd').value;
+  const cmd = commandInput.value;
   const changingPassword = /^ *(?:.{1,2}\|)?password /.test(cmd);
-  if (changingPassword) el('cmd').value = '';
+  if (changingPassword) commandInput.value = '';
+  else if (cmd.trim() && !/^ *(?:.{1,2}\|)?set\s+(?:guest\.password|prv\.key|wifi\.pwd|mqtt[12]\.(?:password|token))\s/.test(cmd)) {
+    recentCommands = [cmd, ...recentCommands.filter(line => line !== cmd)].slice(0, 5);
+  }
+  recallDepth = 0; commandDraft = '';
   const data = await api('',{commands:[cmd]});
   const log = el('history');
   const reply = data.replies[0] || '(no reply)';
   const result = changingPassword && /^(?:.{1,2}\|)?password now: /.test(reply) ? 'OK' : reply;
   log.textContent = (log.textContent+'$ '+(changingPassword ? 'password [hidden]' : cmd)+'\n'+result+'\n').slice(-12000);
-  log.scrollTop = log.scrollHeight; el('cmd').value = ''; el('cmd').focus();
+  log.scrollTop = log.scrollHeight;
+  if (!recallDepth && commandInput.value === cmd) commandInput.value = '';
+  commandInput.focus();
 });
 bindChat();
 bindContactCard();
