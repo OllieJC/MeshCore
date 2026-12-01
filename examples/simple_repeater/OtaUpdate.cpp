@@ -288,7 +288,15 @@ void OtaUpdate::loop() {
     return;
   }
   _health_checked = true;
-  if (!_health_pending) return;
+  if (!_health_pending) {
+#if OLIMEX_OTA_TX_TRACE
+    // Repeat the ordinary probe after a manual reboot without arming rollback.
+    if (_rng) _rng->random((uint8_t*)&_health_nonce, sizeof(_health_nonce));
+    const bool queued = sendHealthProbe();
+    Serial.printf("OTA TX manual boot control queued=%u\n", unsigned(queued));
+#endif
+    return;
+  }
 
   if (sendHealthProbe()) {
     _health_sent = true;
@@ -306,6 +314,9 @@ void OtaUpdate::onTxResult(const mesh::Packet* pkt, bool ok) {
     return;
   }
   if (le16(pkt->payload + 3) != _health_nonce) return;
+#if OLIMEX_OTA_TX_TRACE
+  Serial.printf("OTA TX matched boot probe t=%lu ok=%u\n", millis(), unsigned(ok));
+#endif
   if (ok) {
     saveBootResult("Confirmed", "radio transmit check passed");
     deletePend();

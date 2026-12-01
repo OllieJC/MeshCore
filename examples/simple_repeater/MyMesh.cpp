@@ -1450,7 +1450,11 @@ void MyMesh::setTxPower(int8_t power_dbm) {
 }
 
 bool MyMesh::onBeforeTransmit(mesh::Packet* pkt) {
-  return ham.prepareTransmit(radio_driver, pkt, hamAdvertName(), _prefs.tx_power_dbm);
+  const bool ready = ham.prepareTransmit(radio_driver, pkt, hamAdvertName(), _prefs.tx_power_dbm);
+#if OLIMEX_OTA_TX_TRACE
+  if (!ready && millis() <= 90000) Serial.printf("OTA TX power setup veto t=%lu\n", millis());
+#endif
+  return ready;
 }
 
 bool MyMesh::setRxBoostedGain(bool enable) {

@@ -48,6 +48,16 @@ the new version and `radio transmit check passed`. For a USB install, run
 `reboot`, record `stats-packets`, send `advert.zerohop`, and check that
 `direct_tx` increases.
 
+For a diagnostic repeater build, add `-D OLIMEX_OTA_TX_TRACE=1` to the build
+flags and capture USB serial at 115200 baud. The first 90 seconds of TX
+records include the requested length, expected airtime, elapsed time, DIO1
+edges and chip status. In `end`, the high byte is SX1262 status and the low
+two bytes are IRQ flags. `ffffffff` means BUSY prevented a status read.
+After a timeout in TX mode, the trace waits briefly for a late interrupt
+before normal cleanup. This build also queues one local boot probe on an
+ordinary reboot so it can be compared with OTA. Only a pending update can
+trigger rollback.
+
 Leave any optional battery-sense jumper to GPIO35 open so the Wio can
 drive BUSY. The repeater uses the UEXT UART for GPS with ESP32 RX on GPIO36
 and TX on GPIO4.

@@ -20,6 +20,50 @@
 
 static volatile uint8_t state = STATE_IDLE;
 
+#if OLIMEX_OTA_TX_TRACE
+static volatile uint32_t dioEdges;
+static uint32_t txStartMs, txStartEdges, txAirMs;
+static unsigned txBytes;
+
+// GetIrqStatus returns the chip status and the two IRQ bytes in one transaction.
+static uint32_t traceChip(PhysicalLayer& radio) {
+  if (digitalRead(P_LORA_BUSY)) return 0xffffffff;
+  auto* hal = static_cast<SX1262&>(radio).getMod()->hal;
+  uint8_t cmd[] = {RADIOLIB_SX126X_CMD_GET_IRQ_STATUS, 0, 0, 0}, result[4];
+  hal->spiBeginTransaction();
+  hal->digitalWrite(P_LORA_NSS, hal->GpioLevelLow);
+  hal->spiTransfer(cmd, sizeof(cmd), result);
+  hal->digitalWrite(P_LORA_NSS, hal->GpioLevelHigh);
+  hal->spiEndTransaction();
+  return (uint32_t(result[1]) << 16) | (uint32_t(result[2]) << 8) | result[3];
+}
+
+static void traceTx(PhysicalLayer& radio, const char* result, int rc) {
+  if (millis() > 90000) return;
+  const uint32_t elapsed = millis() - txStartMs, edges = dioEdges - txStartEdges;
+  const int dio = digitalRead(P_LORA_DIO_1), busy = digitalRead(P_LORA_BUSY);
+  const uint32_t end = traceChip(radio);
+  auto& chip = static_cast<SX1262&>(radio);
+  const int errors = busy ? -1 : chip.getDeviceErrors();
+  uint8_t length = 0;
+  const int chipLength = !busy && chip.readRegister(RADIOLIB_SX126X_REG_PAYLOAD_LENGTH, &length, 1) == RADIOLIB_ERR_NONE ? length : -1;
+  Serial.printf("OTA TX %s t=%lu len=%u rc=%d air_ms=%lu elapsed_ms=%lu edges=%lu dio=%d busy=%d end=%06lx errors=%d chip_len=%d\n",
+                result, (unsigned long)txStartMs, txBytes, rc, (unsigned long)txAirMs,
+                (unsigned long)elapsed, (unsigned long)edges, dio, busy, (unsigned long)end, errors, chipLength);
+  // The dispatcher has already failed this TX. Observe DIO1 before cleanup so
+  // a late completion is distinguishable from one that never arrives.
+  if ((state & ~STATE_INT_READY) == STATE_TX_WAIT &&
+      ((end >> 16) & 0x70) == RADIOLIB_SX126X_STATUS_MODE_TX) {
+    const uint32_t from = millis();
+    const uint32_t limit = chip.getTimeOnAir(255) / 1000 + 100;
+    while (millis() - from < limit && dioEdges == txStartEdges) delay(1);
+    const uint32_t lateMs = millis() - txStartMs;
+    Serial.printf("OTA TX late elapsed_ms=%lu chip=%06lx edges=%lu\n", (unsigned long)lateMs,
+                  (unsigned long)traceChip(radio), (unsigned long)(dioEdges - txStartEdges));
+  }
+}
+#endif
+
 // this function is called when a complete packet
 // is transmitted by the module
 static
@@ -27,6 +71,9 @@ static
   ICACHE_RAM_ATTR
 #endif
 void setFlag(void) {
+#if OLIMEX_OTA_TX_TRACE
+  ++dioEdges;
+#endif
   // we sent a packet, set the flag
   state |= STATE_INT_READY;
 }
@@ -242,7 +289,11 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
 }
 
 uint32_t RadioLibWrapper::getEstAirtimeFor(int len_bytes) {
-  return _radio->getTimeOnAir(len_bytes) / 1000;
+  const uint32_t ms = _radio->getTimeOnAir(len_bytes) / 1000;
+#if OLIMEX_OTA_TX_TRACE
+  txAirMs = ms;
+#endif
+  return ms;
 }
 
 bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
@@ -250,12 +301,20 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   if (_rx_ps_armed) stopReceiveDutyCycle();
 
   _board->onBeforeTransmit();
+#if OLIMEX_OTA_TX_TRACE
+  txStartMs = millis();
+  txStartEdges = dioEdges;
+  txBytes = len;
+#endif
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
     state = STATE_TX_WAIT;
     return true;
   }
   MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startTransmit(%d)", err);
+#if OLIMEX_OTA_TX_TRACE
+  traceTx(*_radio, "start failed", err);
+#endif
   idle();   // trigger another startRecv()
   _board->onAfterTransmit();
   return false;
@@ -271,6 +330,10 @@ bool RadioLibWrapper::isSendComplete() {
 }
 
 void RadioLibWrapper::onSendFinished() {
+#if OLIMEX_OTA_TX_TRACE
+  // Dispatcher calls this before clearing the chip IRQ, on completion and on expiry.
+  traceTx(*_radio, (state & ~STATE_INT_READY) == STATE_TX_WAIT ? "expired" : "complete", 0);
+#endif
   _radio->finishTransmit();
   _board->onAfterTransmit();
   state = STATE_IDLE;
