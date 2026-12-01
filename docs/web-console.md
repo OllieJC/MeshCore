@@ -55,24 +55,9 @@ curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   --data-binary "@$image" "$node/api/firmware/upload"
 ```
 
-OpenSSL prompts locally for the admin password or active Bluetooth PIN. The upload endpoint accepts the raw application binary with its exact Content-Length. It checks the file’s SHA-256 separately from authentication and restarts the node after verification.
+OpenSSL prompts locally for the admin password. On Bluetooth builds that accept PIN sign-in, you can also enter the active Bluetooth PIN. The upload endpoint accepts the raw application binary with its exact Content-Length. It checks the file’s SHA-256 separately from authentication and restarts the node after verification.
 
-The optional checkout helper uses Python 3 and the same OpenSSL executable on your PATH. For automation, `--password-stdin` reads one credential line from standard input.
-
-```sh
-python3 scripts/web-ota.py http://10.20.21.70 firmware.bin
-python3 scripts/web-ota.py --password-stdin http://10.20.21.70 firmware.bin < /run/secrets/meshcore_admin
-```
-
-With an existing signed-in session in a curl cookie jar, the same endpoint accepts:
-
-```sh
-image=Olimex_ESP32_PoE_SX1262_repeater-VERSION.bin
-digest=$(shasum -a 256 "$image" | cut -d ' ' -f 1)
-curl --fail-with-body --cookie cookies.txt -H 'Expect:' \
-  -H 'Content-Type: application/octet-stream' -H "X-Firmware-SHA256: $digest" \
-  --data-binary "@$image" http://10.20.21.70/api/firmware/upload
-```
+You can also run `python3 scripts/web-ota.py <node-url> firmware.bin` from the checkout. It uses the same OpenSSL executable on your PATH. For automation, `--password-stdin` reads one credential line from standard input.
 
 A successful upload returns HTTP 200 with `{"rebooting":true}` after verification and boot selection. A connection loss after verification can coincide with the reboot. Check the running version before retrying.
 
@@ -83,7 +68,7 @@ JSON requests use POST with `Content-Type: application/json`. Send the session c
 | Path | Request | Response |
 | --- | --- | --- |
 | `/api/login` | Empty or `{}`, with `X-Password-Hash` header | Session cookie and dashboard snapshot |
-| `/api/firmware` | `{}` | Running version, build date, board, target and maximum upload size in bytes |
+| `/api/firmware` | `{}` | Running version, build date, board, target, maximum upload size in bytes and whether the active Bluetooth PIN is accepted (`bluetoothPinLogin`) |
 | `/api/state` | `{}` | Build role, name, board, radio settings, readings and role-specific statistics |
 | `/api` | `{"commands":["set tx 10","get tx"],"state":true}` | Ordered CLI `replies` and optional updated dashboard in one response |
 | `/api/logout` | `{}` | Deletes this browser's cookie |

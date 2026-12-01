@@ -218,6 +218,7 @@ void dispatch(const WebCredentials& credentials, WebApi api, const WebFirmware* 
   }
   const char* error = api(login ? "/api/state" : request.path, in.as<JsonObjectConst>(), out);
   if (error) { json("400 Bad Request", error); return; }
+  if (!strcmp(request.path, "/api/firmware")) credentials.describeLogin(out);
   if (out.overflowed() || !payload.reserve(measureJson(out) + 1)) {
     json("503 Unavailable", "Insufficient memory"); return;
   }

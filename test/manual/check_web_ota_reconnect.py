@@ -48,6 +48,8 @@ class Node(SimpleHTTPRequestHandler):
                     node.boot = 2
             data = {"version": "same-version", "built": "same-date", "target": "Test",
                     "board": "M5", "capacity": 2000000, "bootId": node.boot}
+            if node.mode != "silent":
+                data["bluetoothPinLogin"] = node.mode in ("accepted", "lost")
             if node.mode == "rollback":
                 data.update(bootCheckPending=False, lastUpdate="radio check failed")
         elif self.path == "/api" and node.mode == "rollback":
@@ -78,6 +80,17 @@ def check(browser, mode):
         page.on("dialog", lambda dialog: dialog.accept())
         page.goto(f"http://127.0.0.1:{node.server_port}/")
         page.locator("[data-tab=firmware]").click()
+        instructions = page.locator("#firmwareApi")
+        instructions.locator("summary").click()
+        credential = "admin password or active Bluetooth PIN" if mode in ("accepted", "lost") else "admin password"
+        expect(instructions.locator("p")).to_have_text(
+            f"This Bash example uploads firmware.bin and prompts for the {credential}. Adapt it as needed.",
+            use_inner_text=True)
+        commands = instructions.locator("pre code")
+        expect(commands).to_have_count(1)
+        expect(commands).to_contain_text(f"node='http://127.0.0.1:{node.server_port}'")
+        expect(commands).to_contain_text("openssl passwd -6 -noverify")
+        expect(commands).not_to_contain_text("--cookie")
         page.locator("#image").set_input_files({"name": "application.bin", "mimeType": "application/octet-stream",
                                               "buffer": IMAGE})
         page.locator("#upload button").click()

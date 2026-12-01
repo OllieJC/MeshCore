@@ -1,3 +1,4 @@
+- The Firmware tab shows one Bash upload example and mentions the Bluetooth PIN only on nodes that accept it.
 - The web Terminal recalls the five most recent distinct commands with the up and down arrow keys.
 - The Olimex ESP32-PoE repeater now resets the Wio-SX1262 on GPIO0 at startup. Existing repeater builds wired to ESP_EN need the RST jumper moved from EXT1 pin 4 to pin 5. [Wiring guide](./variants/olimex_esp32_poe/README.md#wiring).
 - The ThinkNode M5 Bluetooth companion home screen shows Bluetooth connection status and the bold pairing PIN on separate, evenly spaced rows.

@@ -94,17 +94,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
 <article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
 <details id="firmwareApi" hidden><summary>Upload from the command line</summary>
-<p>Run this in Bash with OpenSSL, curl and shasum. Set <code>image</code> to your application .bin. OpenSSL prompts for the admin password or active Bluetooth PIN and generates a random salt locally.</p>
+<p>This Bash example uploads <code>firmware.bin</code> and prompts for the admin password<span id="uploadPinHint" hidden> or active Bluetooth PIN</span>. Adapt it as needed.</p>
 <pre><code><span id="uploadNode"></span>
 image='./firmware.bin'
 hash=$(openssl passwd -6 -noverify) &amp;&amp;
 sha=$(shasum -a 256 "$image" | awk '{print $1}') &amp;&amp;
 curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
-  --data-binary "@$image" "$node/api/firmware/upload"</code></pre>
-<p>Already signed in with a curl cookie jar? Use the same file checksum and send the cookie for authentication.</p>
-<pre><code>curl --fail-with-body --cookie cookies.txt -H 'Expect:' -H 'Content-Type: application/octet-stream' \
-  -H "X-Firmware-SHA256: $sha" --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
+  --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
 </main>
 <dialog id="contactCard" aria-labelledby="cardTitle">
@@ -403,6 +400,7 @@ function showFirmware(info) {
   else if (info.lastUpdate) metric(list,'Last OTA result',info.lastUpdate);
   if (info.capacity) metric(list,'Maximum upload',Math.floor(info.capacity / 1024).toLocaleString()+' KiB');
   el('upload').hidden = el('firmwareApi').hidden = !info.capacity;
+  el('uploadPinHint').hidden = info.bluetoothPinLogin !== true;
   el('image').dataset.capacity = info.capacity;
   el('image').dataset.target = info.target;
   el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
