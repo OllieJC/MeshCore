@@ -37,18 +37,21 @@ The existing binary companion and Ethernet CLI ports keep serving their clients.
 
 ## Optional HTTPS on ESP32
 
-Build the Olimex repeater with TLS 1.2 using the same OTA target.
+This branch uses BearSSL for TLS 1.2, including EC key generation and signing. Initialize the pinned upstream library once, then build using the device's existing OTA target.
 
 ```bash
-FIRMWARE_VERSION=olimex-https1 PLATFORMIO_BUILD_FLAGS=-DMESH_WEB_TLS=1 \
+git submodule update --init lib/MeshBearSSL/upstream
+FIRMWARE_VERSION=web-bearssl3 PLATFORMIO_BUILD_FLAGS=-DMESH_WEB_TLS=1 \
   bash build.sh build-firmware Olimex_ESP32_PoE_SX1262_repeater
 ```
 
-The console and its authenticated firmware uploader listen on port 443. If you install this image from the HTTP console, open `https://<node-ip>/` after the reboot. The default build still uses HTTP. The flag controls the web console only. The separate Ethernet CLI retains its existing transport.
+For a ThinkNode M5, use `ThinkNode_M5_companion_radio_wifi_ble` in the same command. Existing HTTPS builds and BearSSL use the same stored certificate and private key.
+
+The console and its authenticated firmware uploader listen on port 443. Opening an HTTP link on port 80 redirects to HTTPS on port 443, preserving the hostname, path and query string. Use the HTTPS URL directly for sign-in and firmware uploads. The default build still uses HTTP. The flag controls the web console only. The separate Ethernet CLI retains its existing transport.
 
 On the first HTTPS connection, the node generates a random ECDSA P-256 key and a self-signed certificate for the IP address you reached. The pair persists in ESP32 NVS across reboots and normal OTA updates. Before signing in for the first time, compare the SHA-256 fingerprint in the browser's certificate viewer with `web fingerprint` over USB. The generated certificate keeps its original IP if DHCP assigns a different one.
 
-To use a certificate from your own CA, open **Settings → HTTPS certificate**. Select a PEM certificate for the hostname or IP you will use and its matching unencrypted EC or RSA private key. A chain starts with the server certificate, followed by its intermediates. The combined upload limit is 8 KiB including the separator. The node validates and saves the pair before switching certificates on the next connection. Clients must trust the issuing CA. On the standard Olimex partition layout the private key is stored in flash without encryption.
+Open **Settings → HTTPS certificate → Certification information** for an OpenSSL example that creates a self-signed certificate. You can also install a certificate from your own CA. Select a PEM certificate for the hostname or IP you will use and its matching unencrypted EC or RSA private key. A chain starts with the server certificate, followed by its intermediates. The combined upload limit is 8 KiB including the separator. The node validates and saves the pair before switching certificates on the next connection. Clients must trust the issuing CA. On the standard Olimex partition layout the private key is stored in flash without encryption.
 
 ## Firmware
 
@@ -61,16 +64,16 @@ ESP32 builds stream the application into the inactive OTA partition. Repeaters u
 The **Upload from the command line** section of the Firmware tab includes standalone Bash commands with the current node address. They use curl, shasum and an OpenSSL with `passwd -6` support. On macOS, if the system LibreSSL lacks that option, use Homebrew OpenSSL.
 
 ```sh
-node=http://10.20.21.70
+node=https://10.20.21.70  # Use http:// for a plain HTTP build.
 image=firmware.bin
 hash=$(openssl passwd -6 -noverify) &&
 sha=$(shasum -a 256 "$image" | awk '{print $1}') &&
-curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+curl --insecure --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
   --data-binary "@$image" "$node/api/firmware/upload"
 ```
 
-OpenSSL prompts locally for the admin password. On Bluetooth builds that accept PIN sign-in, you can also enter the active Bluetooth PIN. The upload endpoint accepts the raw application binary with its exact Content-Length. It checks the file’s SHA-256 separately from authentication and restarts the node after verification.
+For HTTPS the example includes `--insecure`, which skips certificate verification. Omit it if curl trusts the certificate, or replace it with `--cacert node-cert.pem` for your self-signed certificate. OpenSSL prompts locally for the admin password. On Bluetooth builds that accept PIN sign-in, you can also enter the active Bluetooth PIN. The upload endpoint accepts the raw application binary with its exact Content-Length. It checks the file’s SHA-256 separately from authentication and restarts the node after verification.
 
 You can also run `python3 scripts/web-ota.py <node-url> firmware.bin` from the checkout. It uses the same OpenSSL executable on your PATH. For automation, `--password-stdin` reads one credential line from standard input.
 

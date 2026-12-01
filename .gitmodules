@@ -1,0 +1,3 @@
+[submodule "lib/MeshBearSSL/upstream"]
+	path = lib/MeshBearSSL/upstream
+	url = https://www.bearssl.org/git/BearSSL

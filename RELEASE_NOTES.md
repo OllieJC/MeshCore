@@ -1,4 +1,4 @@
-- ESP32 web builds can opt into a TLS 1.2 console with `MESH_WEB_TLS=1`. Each node generates a persistent certificate, and Settings accepts a replacement certificate and key. [HTTPS setup](./docs/web-console.md#optional-https-on-esp32).
+- ESP32 web builds can opt into a BearSSL TLS 1.2 console with `MESH_WEB_TLS=1`. Port 80 redirects to HTTPS. Each node generates a persistent certificate, and Settings accepts a replacement certificate and key. [HTTPS setup](./docs/web-console.md#optional-https-on-esp32).
 - The Firmware tab shows one Bash upload example and mentions the Bluetooth PIN only on nodes that accept it.
 - The web Terminal recalls the five most recent distinct commands with the up and down arrow keys.
 - The Olimex ESP32-PoE repeater now resets the Wio-SX1262 on GPIO0 at startup. Existing repeater builds wired to ESP_EN need the RST jumper moved from EXT1 pin 4 to pin 5. [Wiring guide](./variants/olimex_esp32_poe/README.md#wiring).

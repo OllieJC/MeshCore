@@ -6,22 +6,21 @@
 #include <esp_random.h>
 #include <lwip/sockets.h>
 #include <nvs.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/oid.h>
-#include <mbedtls/pem.h>
-#include <mbedtls/platform_util.h>
-#include <mbedtls/ssl.h>
-#include <mbedtls/sha256.h>
-#include <mbedtls/x509_crt.h>
+#include "BearIdentity.h"
+#include "WebLoginCrypto.h"
 #include <memory>
 
 namespace WebTls {
 namespace {
-mbedtls_ctr_drbg_context random;
+br_hmac_drbg_context random;
 uint8_t bootSeed[48];
 bool seeded;
-mbedtls_ssl_context ssl;
-mbedtls_ssl_config config;
+struct Session {
+  br_ssl_server_context server;
+  uint8_t input[BR_SSL_BUFSIZE_INPUT], output[2048];
+  size_t queued = 0;
+};
+std::unique_ptr<Session> session;
 int socketFd;
 
 // Capture hardware entropy before Arduino starts ADC, Wi-Fi or Bluetooth.
@@ -32,70 +31,14 @@ __attribute__((constructor(101))) void collectBootSeed() {
   bootloader_random_disable();
 }
 
-int entropy(void*, uint8_t* out, size_t len) {
-  esp_fill_random(out, len);
-  return 0;
-}
-
-struct Identity {
-  mbedtls_x509_crt cert{};
-  mbedtls_pk_context key{};
-  ~Identity() { mbedtls_x509_crt_free(&cert); mbedtls_pk_free(&key); }
-
-  bool parse(const uint8_t* pem, size_t size) {
-    return size && !memchr(pem, 0, size) &&
-           !mbedtls_x509_crt_parse(&cert, pem, size + 1) &&
-           !mbedtls_pk_parse_key(&key, pem, size + 1, nullptr, 0) &&
-           (mbedtls_pk_can_do(&key, MBEDTLS_PK_ECDSA) || mbedtls_pk_can_do(&key, MBEDTLS_PK_RSA)) &&
-           !mbedtls_x509_crt_check_key_usage(&cert, MBEDTLS_X509_KU_DIGITAL_SIGNATURE) &&
-           !mbedtls_x509_crt_check_extended_key_usage(&cert, MBEDTLS_OID_SERVER_AUTH, MBEDTLS_OID_SIZE(MBEDTLS_OID_SERVER_AUTH)) &&
-           !mbedtls_pk_check_pair(&cert.pk, &key);
-  }
-};
 std::unique_ptr<Identity> current, replacement;
 
 struct PemBuffer {
   size_t capacity;
   std::unique_ptr<uint8_t[]> data;
   explicit PemBuffer(size_t size) : capacity(size), data(new (std::nothrow) uint8_t[size]()) {}
-  ~PemBuffer() { if (data) mbedtls_platform_zeroize(data.get(), capacity); }
+  ~PemBuffer() { if (data) webWipe(data.get(), capacity); }
 };
-
-bool generate(const uint8_t ip[4], PemBuffer& pem) {
-  Identity identity;
-  mbedtls_x509write_cert crt;
-  mbedtls_x509write_crt_init(&crt);
-  mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
-  mbedtls_x509write_crt_set_subject_key(&crt, &identity.key);
-  mbedtls_x509write_crt_set_issuer_key(&crt, &identity.key);
-  mbedtls_mpi serial;
-  mbedtls_mpi_init(&serial);
-  // DER GeneralNames containing one iPAddress (RFC 5280).
-  const uint8_t san[] = {0x30, 6, 0x87, 4, ip[0], ip[1], ip[2], ip[3]};
-  bool ok = !mbedtls_pk_setup(&identity.key, mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY)) &&
-    !mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec(identity.key), mbedtls_ctr_drbg_random, &random) &&
-    !mbedtls_mpi_fill_random(&serial, 16, mbedtls_ctr_drbg_random, &random) &&
-    !mbedtls_x509write_crt_set_serial(&crt, &serial) &&
-    !mbedtls_x509write_crt_set_subject_name(&crt, "CN=MeshCore") &&
-    !mbedtls_x509write_crt_set_issuer_name(&crt, "CN=MeshCore") &&
-    !mbedtls_x509write_crt_set_validity(&crt, "20200101000000", "20491231235959") &&
-    !mbedtls_x509write_crt_set_extension(&crt, MBEDTLS_OID_SUBJECT_ALT_NAME,
-      MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), 0, san, sizeof(san)) &&
-    !mbedtls_x509write_crt_pem(&crt, pem.data.get(), pem.capacity, mbedtls_ctr_drbg_random, &random);
-  if (ok) {
-    size_t offset = strlen((char*)pem.data.get());
-    // The SDK's generic PEM key writer reserves 5.6 KiB of stack for RSA.
-    // Write our P-256 key into the unused end of the same heap buffer.
-    uint8_t* keyPem = pem.data.get() + offset;
-    size_t room = pem.capacity - offset, written;
-    int der = mbedtls_pk_write_key_der(&identity.key, keyPem, room);
-    ok = der > 0 && !mbedtls_pem_write_buffer("-----BEGIN EC PRIVATE KEY-----\n", "-----END EC PRIVATE KEY-----\n",
-                                               keyPem + room - der, der, keyPem, room, &written);
-  }
-  mbedtls_mpi_free(&serial);
-  mbedtls_x509write_crt_free(&crt);
-  return ok;
-}
 
 struct Store {
   nvs_handle_t handle{};
@@ -117,7 +60,7 @@ bool load(const uint8_t ip[4]) {
   std::unique_ptr<Identity> identity(new (std::nothrow) Identity);
   if (!identity || !pem.data) return false;
   if (first) {
-    if (!generate(ip, pem)) return false;
+    if (!generate(&random.vtable, ip, pem.data.get(), pem.capacity)) return false;
     size = strlen((char*)pem.data.get());
   } else if (nvs_get_blob(store.handle, "identity", pem.data.get(), &size) != ESP_OK) return false;
   if (!identity->parse(pem.data.get(), size) || (first && !store.save(pem.data.get(), size))) return false;
@@ -125,61 +68,93 @@ bool load(const uint8_t ip[4]) {
   return true;
 }
 
-int socketResult(int n, int retry) {
-  if (n >= 0) return n;
-  return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? retry : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-}
-int sendBytes(void*, const uint8_t* data, size_t size) {
-  return socketResult(::send(socketFd, data, size, MSG_DONTWAIT), MBEDTLS_ERR_SSL_WANT_WRITE);
-}
-int receiveBytes(void*, uint8_t* data, size_t size) {
-  return socketResult(::recv(socketFd, data, size, MSG_DONTWAIT), MBEDTLS_ERR_SSL_WANT_READ);
-}
-int ioResult(int n) {
-  if (n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE) return 0;
-  return n > 0 ? n : -1;
+// Advance at most one socket write and one read per radio-loop iteration.
+bool pump() {
+  auto& eng = session->server.eng;
+  size_t n;
+  if (auto p = br_ssl_engine_sendrec_buf(&eng, &n)) {
+    int sent = ::send(socketFd, p, n, MSG_DONTWAIT);
+    if (sent > 0) br_ssl_engine_sendrec_ack(&eng, sent);
+    else if (!sent || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) return false;
+  }
+  if (auto p = br_ssl_engine_recvrec_buf(&eng, &n)) {
+    int received = ::recv(socketFd, p, n, MSG_DONTWAIT);
+    if (received > 0) br_ssl_engine_recvrec_ack(&eng, received);
+    else if (!received || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) return false;
+  }
+  return !(br_ssl_engine_current_state(&eng) & BR_SSL_CLOSED);
 }
 }
 
 bool open(int fd, const uint8_t ip[4]) {
   if (!seeded) {
-    mbedtls_ctr_drbg_init(&random);
-    if (mbedtls_ctr_drbg_seed(&random, entropy, nullptr, bootSeed, sizeof(bootSeed))) {
-      mbedtls_ctr_drbg_free(&random);
-      return false;
-    }
-    mbedtls_platform_zeroize(bootSeed, sizeof(bootSeed));
+    br_hmac_drbg_init(&random, &br_sha256_vtable, bootSeed, sizeof(bootSeed));
+    webWipe(bootSeed, sizeof(bootSeed));
     seeded = true;
   }
   if (!current && !load(ip)) return false;
-  mbedtls_ssl_init(&ssl);
-  mbedtls_ssl_config_init(&config);
-  if (mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
-                                  MBEDTLS_SSL_PRESET_DEFAULT)) return false;
-  mbedtls_ssl_conf_min_version(&config, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  static const int suites[] = {MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-                               MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 0};
-  mbedtls_ssl_conf_ciphersuites(&config, suites);
-  mbedtls_ssl_conf_rng(&config, mbedtls_ctr_drbg_random, &random);
-  if (mbedtls_ssl_conf_own_cert(&config, &current->cert, &current->key) || mbedtls_ssl_setup(&ssl, &config)) return false;
+  session.reset(new (std::nothrow) Session);
+  if (!session) return false;
+  auto& server = session->server;
+  if (auto ec = br_skey_decoder_get_ec(&current->key)) {
+    br_ssl_server_init_minf2g(&server, current->chain.get(), current->count, ec);
+  } else {
+    br_ssl_server_init_mine2g(&server, current->chain.get(), current->count, br_skey_decoder_get_rsa(&current->key));
+  }
+  uint8_t seed[32];
+  br_hmac_drbg_generate(&random, seed, sizeof(seed));
+  br_ssl_engine_inject_entropy(&server.eng, seed, sizeof(seed));
+  webWipe(seed, sizeof(seed));
+  br_ssl_engine_set_buffers_bidi(&server.eng, session->input, sizeof(session->input), session->output, sizeof(session->output));
   socketFd = fd;
-  mbedtls_ssl_set_bio(&ssl, nullptr, sendBytes, receiveBytes, nullptr);
-  return true;
+  return br_ssl_server_reset(&server);
 }
 
 int handshake() {
-  int n = mbedtls_ssl_handshake_step(&ssl);
-  if (n) return ioResult(n);
-  return ssl.state == MBEDTLS_SSL_HANDSHAKE_OVER ? 1 : 0;
+  if (!pump()) return -1;
+  return (br_ssl_engine_current_state(&session->server.eng) & BR_SSL_SENDAPP) ? 1 : 0;
 }
 
-int read(uint8_t* data, size_t size) { return ioResult(mbedtls_ssl_read(&ssl, data, size)); }
-int write(const uint8_t* data, size_t size) { return ioResult(mbedtls_ssl_write(&ssl, data, size)); }
+int read(uint8_t* data, size_t size) {
+  if (!pump()) return -1;
+  auto& eng = session->server.eng;
+  size_t n;
+  auto p = br_ssl_engine_recvapp_buf(&eng, &n);
+  if (!p) return 0;
+  if (n > size) n = size;
+  memcpy(data, p, n);
+  br_ssl_engine_recvapp_ack(&eng, n);
+  return n;
+}
+
+int write(const uint8_t* data, size_t size) {
+  if (!pump()) return -1;
+  auto& eng = session->server.eng;
+  if (!session->queued) {
+    size_t n;
+    auto p = br_ssl_engine_sendapp_buf(&eng, &n);
+    if (!p) return 0;
+    if (n > size) n = size;
+    memcpy(p, data, n);
+    br_ssl_engine_sendapp_ack(&eng, n);
+    br_ssl_engine_flush(&eng, 0);
+    session->queued = n;
+  }
+  // MeshWeb closes immediately after its last acknowledged byte. Drain the
+  // encrypted record to TCP before reporting this plaintext chunk written.
+  if (br_ssl_engine_current_state(&eng) & BR_SSL_SENDREC) return 0;
+  size_t sent = session->queued;
+  session->queued = 0;
+  return sent;
+}
 
 void close() {
-  if (ssl.state == MBEDTLS_SSL_HANDSHAKE_OVER) mbedtls_ssl_close_notify(&ssl);
-  mbedtls_ssl_free(&ssl);
-  mbedtls_ssl_config_free(&config);
+  if (session) {
+    br_ssl_engine_close(&session->server.eng);
+    pump();
+    webWipe(session.get(), sizeof(Session));
+    session.reset();
+  }
   if (replacement) current = std::move(replacement);
 }
 
@@ -195,7 +170,11 @@ const char* install(const uint8_t* pem, size_t size) {
 
 bool fingerprint(char* hex) {
   uint8_t hash[32];
-  if (!current || mbedtls_sha256_ret(current->cert.raw.p, current->cert.raw.len, hash, 0)) return false;
+  if (!current) return false;
+  br_sha256_context sha;
+  br_sha256_init(&sha);
+  br_sha256_update(&sha, current->chain[0].data, current->chain[0].data_len);
+  br_sha256_out(&sha, hash);
   mesh::Utils::toHex(hex, hash, sizeof(hash));
   return true;
 }

@@ -99,7 +99,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 image='./firmware.bin'
 hash=$(openssl passwd -6 -noverify) &amp;&amp;
 sha=$(shasum -a 256 "$image" | awk '{print $1}') &amp;&amp;
-curl --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+curl<span id="uploadTlsFlag"></span> --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
   --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
 </div><p id="notice" role="status" aria-live="polite"></p>
@@ -404,6 +404,7 @@ function showFirmware(info) {
   el('image').dataset.capacity = info.capacity;
   el('image').dataset.target = info.target;
   el('firmwareHelp').textContent = info.capacity ? 'Choose the application image for this target. Installing restarts the node.' : (info.updateHint || 'Use the board’s usual firmware update method.');
+  el('uploadTlsFlag').textContent = location.protocol === 'https:' ? ' --insecure' : '';
   el('uploadNode').textContent = 'node=' + "'" + location.origin.replaceAll("'", "'\\''") + "'";
 }
 async function selectTab(id,focusedContact) {

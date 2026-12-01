@@ -9,6 +9,7 @@
 #endif
 #if MESH_WEB_TLS
 #include "WebTls.h"
+#include "HttpRedirect.h"
 #include <memory>
 constexpr uint16_t webPort = 443;
 #define WEB_COOKIE_SECURITY "; Secure"
@@ -74,6 +75,7 @@ bool networkReady() {
 }
 
 #if MESH_WEB_TLS
+HttpRedirect redirect;
 bool negotiating;
 std::unique_ptr<uint8_t[]> importing;
 
@@ -107,6 +109,9 @@ void closeClient() {
 
 void stopListening() {
   if (!listening) return;
+#if MESH_WEB_TLS
+  redirect.end();
+#endif
 #ifdef NRF52_PLATFORM
   // The W5100S library exposes its listener sockets but has no server.end().
   for (uint8_t i = 0; i < MAX_SOCK_NUM; ++i) {
@@ -349,7 +354,17 @@ void serveMeshWeb(GetWebCredentials getCredentials, WebApi api, const WebFirmwar
         return;
       }
     }
+#if MESH_WEB_TLS
+    redirect.begin();
+#endif
   }
+#if MESH_WEB_TLS
+#ifdef WEB_STATION_ACTIVITY
+  if (redirect.poll(now) && redirect.localIP() == WiFi.localIP()) stationIdle().activity(now);
+#else
+  redirect.poll(now);
+#endif
+#endif
   if (!active) {
     if (!listening) return;
     if (now - lastAccept < 15) return;

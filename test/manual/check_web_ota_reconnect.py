@@ -90,6 +90,7 @@ def check(browser, mode):
         expect(commands).to_have_count(1)
         expect(commands).to_contain_text(f"node='http://127.0.0.1:{node.server_port}'")
         expect(commands).to_contain_text("openssl passwd -6 -noverify")
+        expect(commands).to_contain_text("curl --fail-with-body")
         expect(commands).not_to_contain_text("--cookie")
         page.locator("#image").set_input_files({"name": "application.bin", "mimeType": "application/octet-stream",
                                               "buffer": IMAGE})

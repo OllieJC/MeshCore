@@ -1,6 +1,7 @@
 """Embed the console and its content-addressed wordmark in flash."""
 import gzip
 import hashlib
+import runpy
 from pathlib import Path
 
 
@@ -25,6 +26,10 @@ for asset in ("vendor/js-sha512/sha512.min.js", "sha512crypt.js", "vendor/js-sha
     html = html.replace(tag, b"<script>" + (source.parent / asset).read_bytes() + b"</script>")
 folder = Path(env.subst("$BUILD_DIR")) / "mesh-web"
 folder.mkdir(parents=True, exist_ok=True)
+cert = folder / "BearCertificateTemplate.h"
+template = runpy.run_path(str(source.parent / "cert_template.py"))["header"]()
+if not cert.exists() or cert.read_text() != template:
+    cert.write_text(template)
 header = folder / "ConsolePage.h"
 target = folder / "ConsoleTarget.h"
 target_text = f'#define MESH_WEB_TARGET "{env.subst("$PIOENV")}"\n'
