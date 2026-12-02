@@ -33,6 +33,8 @@ On the standard ESP32-PoE WROOM, connect Olimex 3.3 V (UEXT pin 1) to the
 standalone Wio carrier's 3V3 pin and GND (UEXT pin 2) to Wio GND. Leave Wio VIN
 open. Keep the microSD slot empty because it shares the radio's SPI pins.
 
+### Wio-SX1262 default split-header wiring
+
 | Wio signal | Olimex pin |
 | --- | --- |
 | SCK, MISO, MOSI, NSS | 14, 15, 2, 5 |
@@ -62,6 +64,37 @@ and TX on GPIO4.
 
 When using USB and Ethernet together on the standard ESP32-PoE, use USB power
 and an unpowered Ethernet port. [Olimex hardware notes](https://www.olimex.com/Products/IoT/ESP32/ESP32-POE/open-source-hardware)
+
+### UEXT repeater wiring on ESP32-PoE Rev I (WROOM)
+
+The `uext-r2` repeater build was tested on the Rev I ESP32-PoE with a
+standalone Wio-SX1262. Leave Wio RST and VIN open. Disconnect GPIO32 from
+RF_SW and tie RF_SW to Wio 3V3. Use the signal labels on the Wio carrier.
+
+Use the UEXT firmware profile with this harness. Pins 3 and 4 carry the radio
+signals, so leave the UEXT UART GPS disconnected.
+
+| Olimex connection | ESP32 signal | Rev I expansion header | Wio-SX1262 |
+| --- | --- | --- | --- |
+| UEXT 1 | 3.3 V | EXT1 pin 2 | 3V3 |
+| UEXT 2 | GND | EXT1 pin 3 | GND |
+| UEXT 3 | GPIO4 | EXT1 pin 9 | BUSY |
+| UEXT 4 | GPI36 via D4 | EXT2 pin 2 (ESP32 side of D4) | DIO1 |
+| UEXT 5 | GPIO16 | EXT2 pin 7 | Free for I²C SCL |
+| UEXT 6 | GPIO13 | EXT2 pin 10 | Free for I²C SDA |
+| UEXT 7 | GPIO15 | EXT2 pin 8 | MISO |
+| UEXT 8 | GPIO2 | EXT1 pin 7 | MOSI |
+| UEXT 9 | GPIO14 | EXT2 pin 9 | SCK |
+| UEXT 10 | GPIO5 | EXT1 pin 10 | NSS / CS |
+
+D4 sits between UEXT pin 4 and GPI36. To check this connection with power
+disconnected, use diode mode with red on EXT2 pin 2 and black on UEXT pin 4.
+[Olimex Rev I schematic](https://github.com/OLIMEX/ESP32-POE/blob/master/HARDWARE/ESP32-PoE-hardware-revision-I/ESP32-PoE_Rev_I.pdf).
+
+With both boards powered and RST disconnected, a CLI `reboot` restarted
+the ESP32. An M5 received the repeater’s `advert.zerohop` over the air, and
+the repeater’s `direct_rx` counter in `stats-packets` increased after the M5
+sent a zero-hop advert back.
 
 ## Ethernet
 
