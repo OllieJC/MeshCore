@@ -11,10 +11,14 @@
 
 OlimexPoEBoard board;
 static SPIClass radio_spi(HSPI);
+#ifdef USE_SX1276
+static Module radio_module(P_LORA_NSS, P_LORA_DIO_0, P_LORA_RESET, P_LORA_DIO_1,
+#else
 static Module radio_module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY,
+#endif
                            radio_spi, SPISettings(1000000, MSBFIRST, SPI_MODE0));
-static CustomSX1262 radio(&radio_module);
-CustomSX1262Wrapper radio_driver(radio, board);
+static RADIO_CLASS radio(&radio_module);
+WRAPPER_CLASS radio_driver(radio, board);
 ESP32RTCClock rtc_clock;
 #if ENV_INCLUDE_GPS
 #if __has_include(<helpers/sensors/NmeaGpsDriver.h>)

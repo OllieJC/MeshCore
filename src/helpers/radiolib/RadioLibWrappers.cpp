@@ -20,7 +20,7 @@
 
 static volatile uint8_t state = STATE_IDLE;
 
-#if OLIMEX_OTA_TX_TRACE
+#if OLIMEX_OTA_TX_TRACE && defined(USE_SX1262)
 // Capture status and IRQ flags together before finishTransmit() clears them.
 static void traceTxTimeout(SX1262& chip) {
   if (digitalRead(P_LORA_BUSY)) {
@@ -299,7 +299,7 @@ bool RadioLibWrapper::isSendComplete() {
 }
 
 void RadioLibWrapper::onSendFinished() {
-#if OLIMEX_OTA_TX_TRACE
+#if OLIMEX_OTA_TX_TRACE && defined(USE_SX1262)
   if ((state & ~STATE_INT_READY) == STATE_TX_WAIT) {
     traceTxTimeout(static_cast<SX1262&>(*_radio));
   }

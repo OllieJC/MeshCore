@@ -1,14 +1,17 @@
-# Olimex ESP32-PoE with Wio-SX1262
+# Olimex ESP32-PoE with an external LoRa module
 
-All four targets use the external Wio-SX1262 for LoRa. Build with
-`pio run -e <target>`. Add `-t upload` to flash over USB.
+Select the target for the fitted module and PCB revision, then build with
+`pio run -e <target>`. Add `-t upload` to flash over USB. Radio selection happens at build time.
 
-| PlatformIO target | Interfaces |
+| PlatformIO target | Module and interfaces |
 | --- | --- |
-| `Olimex_ESP32_PoE_SX1262_repeater` | USB and Ethernet repeater CLI |
-| `Olimex_ESP32_PoE_companion` | USB and Bluetooth LE |
-| `Olimex_ESP32_PoE_companion_ble_ethernet` | USB, Bluetooth LE and Ethernet |
-| `Olimex_ESP32_PoE_companion_ethernet` | USB and Ethernet |
+| `Olimex_ESP32_PoE_SX1262_repeater` | Wio-SX1262, USB and Ethernet repeater CLI |
+| `Olimex_ESP32_PoE_repeater` or `Olimex_ESP32_PoE_SX1276_repeater` | Olimex MOD-LoRa Rev B/C (SX1276), USB and Ethernet repeater CLI |
+| `Olimex_ESP32_PoE_SX1276_C1_repeater` | Olimex MOD-LoRa Rev C1, USB and Ethernet repeater CLI |
+| No MeshCore target yet | Olimex MOD-LoRa Rev E (SX1262 with crystal) |
+| `Olimex_ESP32_PoE_companion` | Wio-SX1262, USB and Bluetooth LE |
+| `Olimex_ESP32_PoE_companion_ble_ethernet` | Wio-SX1262, USB, Bluetooth LE and Ethernet |
+| `Olimex_ESP32_PoE_companion_ethernet` | Wio-SX1262, USB and Ethernet |
 
 ## Repeater timing
 
@@ -71,30 +74,66 @@ The `uext-r2` repeater build was tested on the Rev I ESP32-PoE with a
 standalone Wio-SX1262. Leave Wio RST and VIN open. Disconnect GPIO32 from
 RF_SW and tie RF_SW to Wio 3V3. Use the signal labels on the Wio carrier.
 
-Use the UEXT firmware profile with this harness. Pins 3 and 4 carry the radio
-signals, so leave the UEXT UART GPS disconnected.
+For the standard ESP32-PoE WROOM and standalone Seeed Wio-SX1262 carrier,
+select this pin map in `platformio.local.ini` and build the usual
+`Olimex_ESP32_PoE_SX1262_repeater` target. The example below also leaves UEXT
+pins 5/6 available for I²C. Keep this selection for subsequent
+updates. Both wiring profiles use the same OTA target ID.
 
-| Olimex connection | ESP32 signal | Rev I expansion header | Wio-SX1262 |
-| --- | --- | --- | --- |
-| UEXT 1 | 3.3 V | EXT1 pin 2 | 3V3 |
-| UEXT 2 | GND | EXT1 pin 3 | GND |
-| UEXT 3 | GPIO4 | EXT1 pin 9 | BUSY |
-| UEXT 4 | GPI36 via D4 | EXT2 pin 2 (ESP32 side of D4) | DIO1 |
-| UEXT 5 | GPIO16 | EXT2 pin 7 | Free for I²C SCL |
-| UEXT 6 | GPIO13 | EXT2 pin 10 | Free for I²C SDA |
-| UEXT 7 | GPIO15 | EXT2 pin 8 | MISO |
-| UEXT 8 | GPIO2 | EXT1 pin 7 | MOSI |
-| UEXT 9 | GPIO14 | EXT2 pin 9 | SCK |
-| UEXT 10 | GPIO5 | EXT1 pin 10 | NSS / CS |
+```ini
+[olimex_wio_wiring]
+repeater = ${olimex_wio_wiring.uext}
+  -D OLIMEX_UEXT_FREE_I2C=1
+```
 
-D4 sits between UEXT pin 4 and GPI36. To check this connection with power
+| Olimex connection | ESP32 signal | Rev I expansion header | Wio-SX1262 | MOD-LoRa Rev B/C | MOD-LoRa Rev C1 | MOD-LoRa Rev E |
+| --- | --- | --- | --- | --- | --- | --- |
+| UEXT 1 | 3.3 V | EXT1 pin 2 | 3V3 | 3V3 | 3V3 | 3V3 |
+| UEXT 2 | GND | EXT1 pin 3 | GND | GND | GND | GND |
+| UEXT 3 | GPIO4 | EXT1 pin 9 | BUSY | DIO0 | DIO0 | BUSY |
+| UEXT 4 | GPI36 via D4 | EXT2 pin 2 (ESP32 side of D4) | DIO1 | DIO1 | DIO1 | DIO1 |
+| UEXT 5 | GPIO16 | EXT2 pin 7 | Free for I²C SCL | RESET | I²C SCL available | Unverified |
+| UEXT 6 | GPIO13 | EXT2 pin 10 | Free for I²C SDA | DIO2 | I²C SDA available | Unverified |
+| UEXT 7 | GPIO15 | EXT2 pin 8 | MISO | MISO | MISO | MISO |
+| UEXT 8 | GPIO2 | EXT1 pin 7 | MOSI | MOSI | MOSI | MOSI |
+| UEXT 9 | GPIO14 | EXT2 pin 9 | SCK | SCK | SCK | SCK |
+| UEXT 10 | GPIO5 | EXT1 pin 10 | NSS / CS | NSS | NSS | NSS |
+
+D4 sits between UEXT pin 4 and GPI36. R37 pulls GPI36 up to 3.3 V.
+To check this connection with power
 disconnected, use diode mode with red on EXT2 pin 2 and black on UEXT pin 4.
-[Olimex Rev I schematic](https://github.com/OLIMEX/ESP32-POE/blob/master/HARDWARE/ESP32-PoE-hardware-revision-I/ESP32-PoE_Rev_I.pdf).
+[Olimex Rev I schematic](https://github.com/OLIMEX/ESP32-POE/blob/master/HARDWARE/ESP32-PoE-hardware-revision-I/ESP32-PoE_Rev_I.pdf) · [Olimex Rev M1 schematic](https://github.com/OLIMEX/ESP32-POE/blob/master/HARDWARE/ESP32-PoE-hardware-revision-M1/ESP32-PoE_Rev_M1.pdf).
+
+The Olimex modules plug directly into UEXT. On Rev B/C, firmware resets the
+radio via GPIO16, leaves DIO2 as an input on the ESP32 and moves sensor I²C to
+SDA GPIO32 and SCL GPIO33. Rev C1 physically disconnects RESET and DIO2. Its
+target adds `-D OLIMEX_UEXT_FREE_I2C=1` to keep I²C on the UEXT connector.
+Both revisions select the SX1276 RFO antenna output. RadioLib accepts settings
+up to 15 dBm on this output.
+Use USB when changing between the distinct SX1276 firmware targets.
+[Olimex module schematics](https://github.com/OLIMEX/LoRa-868-915/tree/main/HARDWARE).
+
+The Rev E pin map is inferred from Olimex’s SX1262 example and its ESP32-C6
+host schematic. The example uses a crystal, enables the DIO2 RF switch and
+omits host-controlled reset. It leaves UEXT pins 5/6 unused in software.
+Their availability for an I²C sensor still needs hardware confirmation.
+[Rev E example](https://github.com/OLIMEX/LoRa-868-915/blob/main/SOFTWARE/ChripStack/ESP32-C6-DevKit-LiPo_MOD-LORA_WAN_examples/MOD-LORA868_Rev_E-SX1262_LoraWAN_868_ABP_example/MOD-LORA868_Rev_E-SX1262_LoraWAN_868_ABP_example.ino) and [ESP32-C6 UEXT schematic](https://github.com/OLIMEX/ESP32-C6-DevKit-Lipo/blob/main/HARDWARE/ESP32-C6-DevKit-Lipo.Rev.B/ESP32-C6-DevKit-Lipo_Rev_B.pdf).
+
+All UEXT radio profiles use the UART pins. Disconnect any GPS module from UEXT
+pins 3 and 4 and keep the microSD slot empty. For the Wio harness, move BUSY
+from GPIO35 to UEXT 3 and DIO1 from GPIO33 to UEXT 4. With the free-I²C
+option, remove the GPIO0 reset jumper. The Wio uses its own DIO2 to switch the antenna.
+
+For the first changeover, power off both boards, disconnect the Wio and PoE,
+and install the UEXT build over USB. Power down again before fitting the new
+harness. The earlier `uext-r1` firmware assigns BUSY and DIO1 in the opposite order.
 
 With both boards powered and RST disconnected, a CLI `reboot` restarted
 the ESP32. An M5 received the repeater’s `advert.zerohop` over the air, and
 the repeater’s `direct_rx` counter in `stats-packets` increased after the M5
 sent a zero-hop advert back.
+
+[Seeed Wio-SX1262 datasheet](https://files.seeedstudio.com/products/SenseCAP/Wio_SX1262/Wio-SX1262_Module_Datasheet.pdf#page=5).
 
 ## Ethernet
 
