@@ -21,7 +21,9 @@ h2{font-size:19px;letter-spacing:-.04em;margin-bottom:16px}small,.muted,time{col
 .eyebrow{display:block;text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px}.board{margin-top:8px;color:var(--quiet)}
 #gate{max-width:420px;margin:7vh auto}#gate form{margin-top:32px}label{display:grid;gap:6px;font-weight:550}input,select{min-width:0;width:100%}
 nav,.row,.heading{display:flex;align-items:center;gap:10px}.heading{justify-content:space-between;gap:16px}.row{flex-wrap:wrap}.row label{flex:1;min-width:130px}
-nav{margin:28px 0 20px;border-bottom:1px solid var(--line);gap:5px;overflow-x:auto}
+nav{margin:28px 0 20px;border-bottom:1px solid var(--line);gap:5px;flex-wrap:wrap}
+nav select{display:none}
+@media(width < 37.5em){nav{border:0}nav button{display:none}nav select{display:block}}
 nav button{border:0;border-bottom:3px solid transparent;white-space:nowrap;color:var(--quiet);padding:10px 12px}
 nav button[aria-current=page]{border-bottom-color:var(--ink);color:var(--ink)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 article{border:1px solid var(--line);padding:20px;min-width:0}article+article:not(.grid article){margin-top:15px}
@@ -31,7 +33,12 @@ dl>.sensorChannel{display:block;padding:0}.sensorChannel>dt{padding:7px 0}.senso
 dt{color:var(--quiet)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.wide{grid-column:1/-1}#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 24px}#filter{overflow-wrap:anywhere}.end{align-items:end}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px;overflow:auto;background:var(--wash);padding:14px}
 #term input{font-family:monospace}.stack{display:grid;gap:12px}.record{display:grid;grid-template-columns:1fr auto}.record p{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere}.record small{overflow-wrap:anywhere}
-#notice{min-height:1.5em;margin:12px 0}#gate button{margin-top:15px}input[type=number]{max-width:110px}details{margin-top:16px}summary{cursor:pointer;font-weight:600}details form{margin-top:12px}
+#toast{position:fixed;z-index:2;bottom:16px;right:16px;width:max-content;max-width:min(28rem,calc(100% - 32px));pointer-events:none}
+#notice:not(:empty){padding:10px 46px 10px 14px;border:1px solid var(--line);background:var(--wash);box-shadow:0 2px 8px #0002;overflow-wrap:anywhere}
+#toast button{position:absolute;top:2px;right:2px;width:40px;padding:0;border:0;background:transparent;font-size:20px;line-height:1;pointer-events:auto}
+#toast button:hover{background:var(--bg)}#notice:empty+button{display:none}
+@media(max-width:640px){#toast{right:auto;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%)}}
+#gate button{margin-top:15px}input[type=number]{max-width:110px}details{margin-top:16px}summary{cursor:pointer;font-weight:600}details form{margin-top:12px}
 /* social */.filterBar{flex-wrap:wrap;margin-bottom:14px}#contacts h2{margin:0}.nodeFilters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .nodeFilters select,.nodeFilters input{width:auto;height:40px}.nodeFilters input{width:12em}.nodeFilters button{height:40px}
 #people .record{row-gap:3px}#people strong{overflow-wrap:anywhere}#people .detail{grid-column:1/-1}#people a{color:var(--ink);margin-left:.65em;text-underline-offset:2px}
@@ -69,7 +76,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="15"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
-<nav aria-label="Console views"><button data-tab="overview" aria-current="page">Overview</button><!-- social --><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><!-- /social --><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
+<nav aria-label="Console views"><select id="viewMenu" aria-label="Console view"></select><button data-tab="overview" aria-current="page">Overview</button><!-- social --><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><!-- /social --><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
 <section id="overview">
 <div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form><fieldset class="radioActions"><legend>Advertise node to mesh</legend><div class="row"><button data-advert="zerohop">Advert zerohop</button><button data-advert="flood">Advert flood</button></div></fieldset></article>
 <article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
@@ -105,8 +112,8 @@ sha=$(shasum -a 256 "$image" | awk '{print $1}') &amp;&amp;
 curl<span id="uploadTlsFlag"></span> --fail-with-body -H 'Expect:' -H 'Content-Type: application/octet-stream' \
   -H "X-Password-Hash: $hash" -H "X-Firmware-SHA256: $sha" \
   --data-binary "@$image" "$node/api/firmware/upload"</code></pre></details></section>
-</div><p id="notice" role="status" aria-live="polite"></p>
-</main>
+</div></main>
+<div id="toast"><p id="notice" role="status" aria-atomic="true"></p><button id="dismissNotice" type="button" aria-label="Dismiss notification">×</button></div>
 <!-- social --><dialog id="contactCard" aria-labelledby="cardTitle">
 <div class="cardHead"><h2 id="cardTitle"></h2><button id="cardClose" aria-label="Close contact card" autofocus>×</button></div>
 <dl id="cardDetails"></dl><p id="cardStatus" class="muted" role="status"></p><div id="cardActions" class="row"></div>
@@ -182,10 +189,20 @@ window.addEventListener('message',async function init(event){
 'use strict';
 const el = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[data-tab]')];
+const viewMenu = el('viewMenu');
 let tab = 'overview', state, generation = 0, sessionEpoch = 0;
+let noticeTimer;
+function notify(message, duration = 6000) {
+  clearTimeout(noticeTimer);
+  el('notice').textContent = message;
+  if (message && duration) noticeTimer = setTimeout(() => notify(''), duration);
+}
+el('dismissNotice').onclick = () => notify('');
 function syncSettingsVisibility() {
   const companion = state?.role === 'companion';
   window.socialViews?.visibility(companion);
+  viewMenu.replaceChildren(...tabs.filter(b => !b.hidden).map(b => new Option(b.textContent, b.dataset.tab)));
+  viewMenu.value = tab;
   el('noSettings').hidden = companion || state?.wifiSettings === true || !!el('tlsPrefs');
   el('wifiSettings').hidden = !state?.wifiSettings;
 }
@@ -202,6 +219,7 @@ theme(modes.includes(initial) ? initial : 'auto');
 el('theme').onclick = () => theme(modes[(modes.indexOf(document.documentElement.dataset.theme) + 1) % modes.length]);
 
 function signedOut(options) {
+  notify('');
   el('pinHint').hidden = options.bluetoothPinLogin !== true;
   sessionEpoch++; generation++;
   window.socialViews?.reset();
@@ -227,8 +245,7 @@ async function api(path, data = {}, signal, headers = {}) {
 }
 async function action(fn, button) {
   if (button) button.disabled = true;
-  el('notice').textContent = '';
-  try { await fn(); } catch (error) { el('notice').textContent = error.message; }
+  try { await fn(); } catch (error) { notify(error.message, 0); }
   finally { if (button) button.disabled = false; }
 }
 function form(id, fn) {
@@ -306,6 +323,7 @@ function showFirmware(info) {
 async function selectTab(id,focusedContact) {
   window.socialViews?.leave(); el('wifiKey').value = '';
   tab = id; const gen = ++generation;
+  viewMenu.value = id;
   for (const b of tabs) {
     const active = b.dataset.tab === id;
     el(b.dataset.tab).hidden = !active;
@@ -329,10 +347,12 @@ async function selectTab(id,focusedContact) {
   if (id === 'terminal') el('cmd').focus();
 }
 tabs.forEach(b => b.onclick = () => action(() => selectTab(b.dataset.tab)));
+viewMenu.onchange = () => action(() => selectTab(viewMenu.value));
 form('login',async () => {
   const credential = el('credential').value;
   el('credential').value = '';
   const data = await api('/login',{},undefined,{'X-Password-Hash':await passwordHash(credential)});
+  notify('');
   showState(data); await selectTab('overview');
 });
 el('logout').onclick = () => action(async () => { signedOut(await api('/logout')); });
@@ -444,7 +464,7 @@ form('radio',async () => {
   if (state.repeat !== undefined && (el('repeat').value === 'on') !== state.repeat) commands.push('set repeat '+el('repeat').value);
   if (!commands.length) return;
   const data = await api('',{commands,state:true}); showState(data);
-  el('notice').textContent = data.replies.join(' · ');
+  notify(data.replies.join(' · '));
 });
 const commandInput = el('cmd');
 let recentCommands = [], recallDepth = 0, commandDraft = '';
@@ -492,11 +512,11 @@ form('wifiPrefs',async()=>{
   if (el('openWifi').checked) data.password='';
   else if (el('wifiKey').value) data.password=el('wifiKey').value;
   const wifi=await api('/wifi',data); showWifi(wifi);
-  el('notice').textContent=(data.ssid!==undefined || data.password!==undefined)?'Wi-Fi settings saved. Restart to use the saved network.':'Wi-Fi power settings saved.';
+  notify((data.ssid!==undefined || data.password!==undefined)?'Wi-Fi settings saved. Restart to use the saved network.':'Wi-Fi power settings saved.');
 });
 for (const b of document.querySelectorAll('[data-advert]')) b.onclick=()=>action(async()=>{
   const {mode}=await api('/advert',{mode:b.dataset.advert});
-  el('notice').textContent=(mode==='flood'?'Flood':'Zerohop')+' advert queued.';
+  notify((mode==='flood'?'Flood':'Zerohop')+' advert queued.');
 },b);
 api('/state').then(async data => {
   showState(data);
@@ -504,7 +524,7 @@ api('/state').then(async data => {
   try { verdict=sessionStorage.getItem('webOtaResult'); sessionStorage.removeItem('webOtaResult'); } catch {}
   await selectTab(verdict ? 'firmware' : 'overview');
   if (verdict) el('uploadStatus').textContent=verdict;
-}).catch(error => { if (error.message !== 'Sign in to continue') el('notice').textContent = error.message; });
+}).catch(error => { if (error.message !== 'Sign in to continue') notify(error.message, 0); });
 </script>
 </body>
 </html>

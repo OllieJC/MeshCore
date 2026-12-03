@@ -18,6 +18,6 @@ document.addEventListener('DOMContentLoaded', () => form('tlsPrefs', async () =>
   if (pem.size > 8192) throw Error('Certificate and key exceed 8 KiB');
   await api('/tls/certificate', pem, undefined, {'Content-Type':pem.type});
   el('tlsPrefs').reset();
-  el('notice').textContent = 'Certificate installed. New connections use it immediately.';
+  notify('Certificate installed. New connections use it immediately.');
 }));
 </script>

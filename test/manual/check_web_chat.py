@@ -85,7 +85,13 @@ class Radio:
 
 def exercise(page, origin, radio, shots):
     def tab(name):
-        page.locator('nav button[data-tab="'+name+'"]').click()
+        nav = page.get_by_role("navigation", name="Console views")
+        nav.wait_for()
+        menu = nav.get_by_role("combobox", name="Console view")
+        if menu.is_visible():
+            menu.select_option(name)
+        else:
+            nav.locator('button[data-tab="'+name+'"]').click()
 
     def choose(thread):
         page.locator('#channels button[data-thread="'+thread+'"]').click()
@@ -424,6 +430,7 @@ def exercise(page, origin, radio, shots):
     assert not any(body.get("action") == "delete" for _,body in radio.calls)
     card.get_by_role("button",name="Open in chat").click()
     expect(page.locator("#chatTitle")).to_have_text("Robin")
+    expect(page.get_by_role("combobox", name="Console view")).to_have_value("chat")
     expect(log).to_contain_text("No messages yet.")
     send("Starting a direct chat")
     assert radio.calls[-1][1]["peer"] == NEW_PEER[1:]

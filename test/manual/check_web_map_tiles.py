@@ -97,11 +97,22 @@ def check_radio_layout(page):
     radio = page.locator("#overview article").filter(has=page.get_by_role("heading",name="Radio",exact=True))
     group = radio.get_by_role("group", name="Advertise node to mesh")
     group.wait_for()
-    for mode in ("zerohop", "flood"):
-        group.get_by_role("button",name="Advert "+mode).click()
-        expect(page.locator("#notice")).to_have_text(mode.capitalize()+" advert queued.")
+    notice = page.locator("#notice")
+    dismiss = page.get_by_role("button", name="Dismiss notification")
     for width in (390, 820):
         page.set_viewport_size({"width": width, "height": 800})
+        for mode in ("zerohop", "flood"):
+            group.get_by_role("button",name="Advert "+mode).click()
+            expect(notice).to_have_text(mode.capitalize()+" advert queued.")
+        box = notice.bounding_box()
+        assert 0 < 800 - box["y"] - box["height"] <= 32
+        if width == 390:
+            assert abs(box["x"] + box["width"]/2 - width/2) <= 1
+        else:
+            assert 0 < width - box["x"] - box["width"] <= 32
+        dismiss.click()
+        expect(notice).to_be_empty()
+        expect(dismiss).to_be_hidden()
         tx = page.locator("#tx").bounding_box()
         apply = page.get_by_role("button", name="Apply", exact=True).bounding_box()
         zero = group.get_by_role("button", name="Advert zerohop").bounding_box()
@@ -284,11 +295,20 @@ def check_map_filters(page, instrumented):
 def check_settings(page, origin):
     page.evaluate("localStorage.setItem('contactMap',JSON.stringify({enabled:false,cdn:'https://old.invalid/leaflet/'}))")
     page.reload()
+    page.set_viewport_size({"width": 600, "height": 800})
     page.get_by_role("button", name="Settings", exact=True).click()
+    nav = page.get_by_role("navigation", name="Console views")
+    menu = nav.get_by_role("combobox", name="Console view")
+    expect(menu).to_be_hidden()
+    page.set_viewport_size({"width": 599, "height": 800})
+    expect(menu).to_have_value("settings")
+    assert menu.bounding_box()["width"] == nav.bounding_box()["width"]
+    expect(nav.get_by_role("button")).to_have_count(0)
+    expect(menu.locator("option[value=map]")).to_have_count(0)
     map_tab = page.get_by_role("button", name="Map", exact=True)
     expect(map_tab).to_be_hidden()
     expect(page.locator("#mapSources")).to_be_hidden()
-    page.get_by_role("button", name="Contacts", exact=True).click()
+    menu.select_option("contacts")
     expect(page.locator("#people .record").first).to_contain_text("51.505000, -0.090000")
     expect(page.locator("#people a")).to_have_count(0)
     page.locator("#people").get_by_role("button",name="<London>",exact=True).click()
@@ -296,7 +316,7 @@ def check_settings(page, origin):
     expect(card.get_by_role("button",name="Favourite",exact=True)).to_be_enabled()
     expect(card.get_by_role("button",name="Open in map")).to_have_count(0)
     card.get_by_role("button",name="Close contact card").click()
-    page.get_by_role("button", name="Settings", exact=True).click()
+    menu.select_option("settings")
     page.locator("#mapEnabled").check()
     fields = {"maplibreCdn": (CDN, origin + "/mirror/"),
               "lightStyle": (STYLES + "bright", origin + "/light"),
@@ -306,6 +326,10 @@ def check_settings(page, origin):
         expect(field).to_have_value(default)
         field.fill(custom.rstrip("/"))
     page.get_by_role("button", name="Save map settings").click()
+    expect(menu.locator("option[value=map]")).to_have_count(1)
+    expect(menu).to_have_value("settings")
+    page.set_viewport_size({"width": 820, "height": 800})
+    expect(nav.get_by_role("button", name="Settings")).to_have_attribute("aria-current", "page")
     page.reload()
     page.get_by_role("button", name="Settings", exact=True).click()
     for key, (_, custom) in fields.items():
