@@ -4,7 +4,9 @@
 
 #include "Dispatcher.cpp"
 #include "Mesh.cpp"
+#if !MESH_PACKED_CONTACTS
 #include "helpers/AdvertDataHelpers.cpp"
+#endif
 #include "helpers/BaseChatMesh.cpp"
 
 void StrHelper::strncpy(char* dest, const char* src, size_t buf_sz) {
@@ -223,6 +225,50 @@ TEST(EmptyContactSlots, PopulatedTransientAnonSlotStillMatchesEvenWhenLastmodIsZ
   EXPECT_EQ(1, fx.chat.searchPeersByHash(&zero_hash));
   EXPECT_NE(nullptr, fx.chat.lookupContactByPubKey(anon.id.pub_key, PUB_KEY_SIZE));
 }
+
+#if MESH_PACKED_CONTACTS
+TEST(EmptyContactSlots, FailedReplacementKeepsTheStoredPeerAndItsSlot) {
+  struct StorageMesh : TestChatMesh {
+    using TestChatMesh::TestChatMesh;
+    bool write_ok = false;
+    int writes = 0, overwrites = 0;
+    uint16_t target = UINT16_MAX;
+    bool shouldOverwriteWhenFull() const override { return true; }
+    bool persistContact(ContactInfo& c, const uint8_t*, int) override {
+      ++writes;
+      target = c.storage_slot;
+      return write_ok;
+    }
+    void onContactOverwrite(const uint8_t*) override { ++overwrites; }
+  };
+  MeshFixture fx;
+  StorageMesh mesh(fx.radio, fx.ms, fx.rng, fx.rtc, fx.mgr, fx.tables);
+  mesh.resetContacts();
+  ContactInfo peer{};
+  peer.type = ADV_TYPE_CHAT;
+  for (unsigned i = 0; i < MAX_CONTACTS; ++i) {
+    memcpy(peer.id.pub_key, &i, sizeof(i));
+    peer.id.pub_key[PUB_KEY_SIZE - 1] = 1;
+    peer.flags = i == 2 ? 0 : 1;
+    peer.storage_slot = i;
+    ASSERT_TRUE(mesh.addContact(peer, true));
+  }
+  peer.id.pub_key[PUB_KEY_SIZE - 1] = 2;
+  EXPECT_FALSE(mesh.addContact(peer, true));
+  EXPECT_EQ(mesh.writes, 0);
+  EXPECT_FALSE(mesh.addContact(peer));
+  EXPECT_EQ(mesh.overwrites, 0);
+  EXPECT_EQ(mesh.getNumContacts(), MAX_CONTACTS);
+  EXPECT_FALSE(mesh.lookupContactByPubKey(peer.id.pub_key, PUB_KEY_SIZE));
+  mesh.write_ok = true;
+  ASSERT_TRUE(mesh.addContact(peer));
+  EXPECT_EQ(mesh.target, 2u);
+  EXPECT_EQ(mesh.overwrites, 1);
+  auto* stored = mesh.lookupContactByPubKey(peer.id.pub_key, PUB_KEY_SIZE);
+  ASSERT_NE(stored, nullptr);
+  EXPECT_EQ(stored->storage_slot, 2u);
+}
+#endif
 
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);

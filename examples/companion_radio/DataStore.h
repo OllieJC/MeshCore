@@ -4,8 +4,13 @@
 #include <helpers/ContactInfo.h>
 #include <helpers/ChannelDetails.h>
 #include <helpers/CompanionNodePrefs.h>
+#include "PackedContacts.h"
 
-class DataStoreHost {
+class DataStoreHost
+#if MESH_PACKED_CONTACTS
+  : public ContactRecoveryFilter
+#endif
+{
 public:
   virtual bool onContactLoaded(const ContactInfo& contact) =0;
   virtual bool getContactForSave(uint32_t idx, ContactInfo& contact) =0;
@@ -25,6 +30,9 @@ class DataStore {
 #endif
 
 public:
+#if MESH_PACKED_CONTACTS
+  PackedContacts packed{"/spiffs"};
+#endif
   DataStore(FILESYSTEM& fs, mesh::RTCClock& clock);
   DataStore(FILESYSTEM& fs, FILESYSTEM& fsExtra, mesh::RTCClock& clock);
   void begin();
@@ -36,7 +44,7 @@ public:
   void loadPrefs(NodePrefs& prefs);
   bool savePrefs(NodePrefs& prefs);
   void loadContacts(DataStoreHost* host);
-  void saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL);
+  bool saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL, bool dirtyOnly = false);
   void loadChannels(DataStoreHost* host);
   void saveChannels(DataStoreHost* host);
   void migrateToSecondaryFS();

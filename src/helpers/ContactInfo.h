@@ -3,10 +3,17 @@
 #include <Arduino.h>
 #include <Mesh.h>
 
+#if MESH_PACKED_CONTACTS && !defined(MAX_CONTACTS)
+#define MAX_CONTACTS 100  // companion default, also used by the separately compiled store
+#endif
+
 #define OUT_PATH_UNKNOWN   0xFF
 
 struct ContactInfo {
   mesh::Identity id;
+#if MESH_PACKED_CONTACTS
+  uint16_t storage_slot = UINT16_MAX;
+#endif
   char name[32];
   uint8_t type;   // on of ADV_TYPE_*
   uint8_t flags;
@@ -41,3 +48,12 @@ struct ContactInfo {
 private:
   mutable uint8_t shared_secret[PUB_KEY_SIZE];
 };
+
+// Receiver-local time makes the policy independent of the sender's clock.
+inline ContactInfo* oldestNonFavourite(ContactInfo* contacts, size_t count) {
+  ContactInfo* oldest = nullptr;
+  for (size_t i = 0; i < count; ++i) {
+    if (!contacts[i].isFav() && (!oldest || contacts[i].lastmod < oldest->lastmod)) oldest = &contacts[i];
+  }
+  return oldest;
+}

@@ -1,6 +1,10 @@
 #include <Arduino.h>
 #include "DataStore.h"
 
+#ifndef MESH_RECOVER_CACHED_ADVERTS
+#define MESH_RECOVER_CACHED_ADVERTS 0
+#endif
+
 #if defined(EXTRAFS) || defined(QSPIFLASH)
   #define MAX_BLOBRECS 100
 #else
@@ -57,7 +61,7 @@ void DataStore::begin() {
   #if defined(EXTRAFS) || defined(QSPIFLASH)
   migrateToSecondaryFS();
   #endif
-#else
+#elif !MESH_PACKED_CONTACTS
   // init 'blob store' support
   _fs->mkdir("/bl");
 #endif
@@ -174,6 +178,9 @@ bool DataStore::formatFileSystem() {
   return LittleFS.format();
 #elif defined(ESP32)
   bool fs_success = ((fs::SPIFFSFS *)_fs)->format();
+#if MESH_PACKED_CONTACTS
+  if (fs_success) fs_success = packed.begin();
+#endif
   esp_err_t nvs_err = nvs_flash_erase(); // no need to reinit, will be done by reboot
   return fs_success && (nvs_err == ESP_OK);
 #else
@@ -257,9 +264,34 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
 }
 
 void DataStore::loadContacts(DataStoreHost* host) {
-File file = openRead(_getContactsChannelsFS(), "/contacts3");
+#if MESH_PACKED_CONTACTS
+  const bool loaded = packed.begin() && packed.migrate(*host, MESH_RECOVER_CACHED_ADVERTS);
+  if (!loaded) {
+    packed.disable();
+    Serial.println("Contact store could not be loaded completely; writes disabled");
+  }
+  // Even if migration stalls, previously committed contact slots remain readable.
+  bool usePacked = loaded || _fs->exists("/c4-ready");
+  if (!usePacked) {
+    auto legacy = openRead(_getContactsChannelsFS(), "/contacts3");
+    usePacked = !legacy || legacy.size() < 152;
+  }
+  if (usePacked) {
+    for (unsigned slot = 0; slot < MAX_CONTACTS; ++slot) {
+      ContactInfo c;
+      if (!packed.occupied(slot)) continue;
+      if (!packed.get(slot, c) || !host->onContactLoaded(c)) packed.disable();
+    }
+    return;
+  }
+  // The original address book remains available if migration was interrupted.
+#endif
+    File file = openRead(_getContactsChannelsFS(), "/contacts3");
     if (file) {
       bool full = false;
+#if MESH_PACKED_CONTACTS
+      uint16_t nextSlot = 0;
+#endif
       while (!full) {
         ContactInfo c;
         uint8_t pub_key[32];
@@ -281,13 +313,26 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
         if (!success) break; // EOF
 
         c.id = mesh::Identity(pub_key);
+#if MESH_PACKED_CONTACTS
+        if (!c.type || c.isEmptySlot()) continue;
+        c.name[sizeof(c.name) - 1] = 0;
+        c.storage_slot = nextSlot++;
+#endif
         if (!host->onContactLoaded(c)) full = true;
       }
       file.close();
     }
 }
 
-void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c), bool dirtyOnly) {
+#if MESH_PACKED_CONTACTS
+  ContactInfo c;
+  for (unsigned idx = 0; host->getContactForSave(idx, c); ++idx) {
+    if (dirtyOnly && !packed.isDirty(c.storage_slot)) continue;
+    if ((!filter || filter(c)) && !packed.put(c)) return false;
+  }
+  return true;
+#else
   File file = openWrite(_getContactsChannelsFS(), "/contacts3");
   if (file) {
     uint32_t idx = 0;
@@ -312,12 +357,15 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
       success = success && (file.write((uint8_t *)&c.gps_lat, 4) == 4);
       success = success && (file.write((uint8_t *)&c.gps_lon, 4) == 4);
 
-      if (!success) break; // write failed
+      if (!success) return false;
 
       idx++;  // advance to next contact
     }
     file.close();
+    return true;
   }
+  return false;
+#endif
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
@@ -555,7 +603,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
 bool DataStore::deleteBlobByKey(const uint8_t key[], int key_len) {
   return true; // this is just a stub on NRF52/STM32 platforms
 }
-#else
+#elif !MESH_PACKED_CONTACTS
 inline void makeBlobPath(const uint8_t key[], int key_len, char* path, size_t path_size) {
   char fname[18];
   if (key_len > 8) key_len = 8; // just use first 8 bytes (prefix)

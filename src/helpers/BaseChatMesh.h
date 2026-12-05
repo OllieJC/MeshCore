@@ -104,9 +104,13 @@ protected:
   // 'UI' concepts, for sub-classes to implement
   virtual bool isAutoAddEnabled() const { return true; }
   virtual bool shouldAutoAddContactType(uint8_t type) const { return true; }
+  virtual uint8_t getAutoAddMaxHops() const { return 0; }
+  bool acceptsNewContact(uint8_t type, uint8_t hops) const {
+    const uint8_t limit = getAutoAddMaxHops();  // 0 = unlimited, 1 = direct only
+    return shouldAutoAddContactType(type) && (!limit || hops < limit);
+  }
   virtual void onContactsFull() {};
   virtual bool shouldOverwriteWhenFull() const { return false; }
-  virtual uint8_t getAutoAddMaxHops() const { return 0; }  // 0 = no limit, 1 = direct (0 hops), N = up to N-1 hops
   virtual void onContactOverwrite(const uint8_t* pub_key) {};
   virtual void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) = 0;
   virtual ContactInfo* processAck(const uint8_t *data) = 0;
@@ -128,6 +132,12 @@ protected:
 
   virtual void sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis=0);
   virtual void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0);
+
+  virtual bool persistContact(ContactInfo& c, const uint8_t* advert, int len) {
+    if (advert) putBlobByKey(c.id.pub_key, PUB_KEY_SIZE, advert, len);
+    return true;
+  }
+  ContactInfo* installContact(ContactInfo& contact, const uint8_t* advert, int length, bool restoring);
 
   // storage concepts, for sub-classes to override/implement
   virtual int  getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]) { return 0; }  // not implemented
@@ -172,7 +182,7 @@ public:
   ContactInfo* searchContactsByPrefix(const char* name_prefix);
   ContactInfo* lookupContactByPubKey(const uint8_t* pub_key, int prefix_len);
   bool  removeContact(ContactInfo& contact);
-  bool  addContact(const ContactInfo& contact);
+  bool  addContact(const ContactInfo& contact, bool restoring = false);
   int getTotalContactSlots() const { return num_contacts; }
   int getNumContacts() const { return num_contacts - MAX_ANON_CONTACTS; }  // don't include the reserved slots at start
   bool getContactByIdx(uint32_t idx, ContactInfo& contact);
