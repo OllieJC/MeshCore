@@ -45,6 +45,13 @@ public:
     return n;
   }
 
+  size_t size() const { return backing ? backing->size() : 0; }
+  bool seek(size_t offset) {
+    if (!backing || offset > backing->size()) return false;
+    pos = offset;
+    return true;
+  }
+
   size_t write(const uint8_t* buf, size_t len) {
     if (backing == nullptr || fs_fail_write) return 0;
     backing->insert(backing->end(), buf, buf + len);
@@ -102,6 +109,14 @@ public:
       f.valid = true;
       f.fs_fail_write = fail_write;
       f.truncate_to = truncate_to;
+      return f;
+    }
+    if (mode && mode[0] == 'a') {
+      if (fail_open) return NativeFile();
+      files[path];
+      auto f = open(path);
+      f.pos = f.size();
+      f.fs_fail_write = fail_write;
       return f;
     }
     return open(path);

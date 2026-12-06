@@ -57,10 +57,21 @@ tls_marker = b"<!-- tls-settings -->"
 tls_form = (source.parent / "tls-settings.html").read_bytes()
 tls_page = inline_script(html, fallback, enabled=False).replace(tls_marker, tls_form)
 http_page = inline_script(html, fallback).replace(tls_marker, b"")
+def console_pages(page):
+    def packet_logs(enabled):
+        if enabled:
+            return page.replace(b"/* logging-script */", (source.parent / "logging.js").read_bytes())
+        return re.sub(rb"<!-- logging -->.*?<!-- /logging -->", b"", page, flags=re.S).replace(b"/* logging-script */", b"")
+
+    plain = compressed_array("consolePage", packet_logs(False))
+    if not any(Path(path).as_posix() == "../examples/simple_repeater/main.cpp" for path in sources):
+        return plain
+    return "#if LOG_ALWAYS\n" + compressed_array("consolePage", packet_logs(True)) + "#else\n" + plain + "#endif\n"
+
 content = (f'static const char consoleLogoPath[] = "{logo_path}";\n'
            + compressed_array("consoleLogo", logo) + "#if MESH_WEB_TLS\n"
-           + compressed_array("consolePage", tls_page) + "#else\n"
-           + compressed_array("consolePage", http_page) + "#endif\n")
+           + console_pages(tls_page) + "#else\n"
+           + console_pages(http_page) + "#endif\n")
 if not header.exists() or header.read_text() != content:
     header.write_text(content)
 env.Append(CPPPATH=[str(folder), env.subst("$PROJECT_SRC_DIR")])

@@ -5,7 +5,10 @@
 #include <Arduino.h>
 #include <atomic>
 #include <esp_netif.h>
+// pollNtp runs on the lwIP thread. Omit IDF 5's same-name wrappers that post back to that thread.
+#define ESP_LWIP_COMPONENT_BUILD
 #include <esp_sntp.h>
+#undef ESP_LWIP_COMPONENT_BUILD
 #include <helpers/NetworkSetting.h>
 #include <helpers/NetworkInterfaces.h>
 #include <target.h>

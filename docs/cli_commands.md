@@ -160,6 +160,25 @@ This reference covers repeaters, room servers and sensors. The network section a
 
 ## Logging
 
+On every repeater, `log level` reports `info` or `debug`. The default, `log level info`,
+writes packet summaries. `log level debug` adds `raw=` followed by the complete
+MeshCore radio frame in hex, including transport codes when present, the path
+and the payload. Encrypted payloads appear as ciphertext. The setting survives
+a reboot and applies to subsequent entries in either capture mode.
+
+Repeater builds with `LOG_ALWAYS=1` add two modes. The default, `log adhoc`,
+uses `log start` and `log stop` for a manual capture in `/packet_log`.
+`log always` begins a rotating capture immediately and resumes it after reboot.
+`log adhoc` stops that capture and returns to manual mode. Switching modes
+preserves the saved files. Always mode blocks both `log start` and `log stop`.
+In always mode, `log` prints the newest file and
+`log erase` clears the rotating files. In ad-hoc mode they apply to the manual file.
+
+`LOG_ALWAYS_FILECOUNT` defaults to 16 (1 to 16 files). `LOG_ALWAYS_FILESIZE`
+defaults to 16384 (256 to 16384 bytes per file, including an 8-byte header).
+Rotation reuses the oldest file first. If a debug entry exceeds the configured
+file size, its remaining bytes continue on lines marked `raw+<byte offset>=`.
+
 ### Begin capture of rx log to node storage
 **Usage:** `log start`
 

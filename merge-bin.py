@@ -17,6 +17,10 @@ def merge_bin_action(source, target, env):
         "$ESP32_APP_OFFSET",
         source[0].get_abspath(),
     ]
+    flash_mode = board_config.get("build.flash_mode", "dio")
+    if board_config.get("build.mcu") == "esp32p4":
+        # Match the P4 bootloader header written by the platform's USB uploader.
+        flash_mode = "${__get_board_flash_mode(__env__)}"
     merge_cmd = " ".join(
         [
             '"$PYTHONEXE"',
@@ -27,7 +31,7 @@ def merge_bin_action(source, target, env):
             "-o",
             merged_bin,
             "--flash_mode",
-            board_config.get("build.flash_mode", "dio"),
+            flash_mode,
             "--flash_freq",
             "${__get_board_f_flash(__env__)}",
             "--flash_size",
@@ -35,7 +39,7 @@ def merge_bin_action(source, target, env):
             *flash_images,
         ]
     )
-    env.Execute(merge_cmd)
+    return env.Execute(merge_cmd)
 
 
 env.AddCustomTarget(

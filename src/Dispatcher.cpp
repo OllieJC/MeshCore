@@ -107,7 +107,7 @@ void Dispatcher::loop() {
 
       _radio->onSendFinished();
       _radio->resumeRecv();  // listen while logging or bridging the completed packet
-      logTx(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
+      logTx(outbound, outbound->getRawLength());
       if (outbound->isRouteFlood()) {
         n_sent_flood++;
       } else {
@@ -120,7 +120,7 @@ void Dispatcher::loop() {
       _radio->resumeRecv();
       MESH_DEBUG_PRINTLN("%s Dispatcher::loop(): WARNING: outbound packed send timed out!", getLogDateTime());
 
-      logTxTimeout(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
+      logTxTimeout(outbound, outbound->getRawLength());
 
       releasePacket(outbound);  // return to pool
       outbound = NULL;
@@ -330,6 +330,7 @@ void Dispatcher::checkSend() {
     } else {
       memcpy(&raw[len], outbound->payload, outbound->payload_len); len += outbound->payload_len;
 
+      logTxRaw(raw, len);
       uint32_t max_airtime = _radio->getEstAirtimeFor(len)*3/2;
       outbound_start = _ms->getMillis();
       bool success = onBeforeTransmit(outbound) && _radio->startSendRaw(raw, len);

@@ -172,6 +172,7 @@ protected:
   virtual void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) { }   // custom hook
 
   virtual void logRx(Packet* packet, int len, float score) { }   // hooks for custom logging
+  virtual void logTxRaw(const uint8_t raw[], int len) { }
   virtual void logTx(Packet* packet, int len) { }
   virtual void logTxFail(Packet* packet, int len) { }
   virtual void logTxTimeout(Packet* packet, int len) { logTxFail(packet, len); }

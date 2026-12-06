@@ -8,6 +8,13 @@ Use **Terminal** for CLI commands and **Settings** to configure the services in 
 
 On a companion, **Send Again** resends a message with its original packet hash. The node tracks repeats for its eight most recent distinct outgoing chat packets. Select the repeat count to see up to four recent radio observations.
 
+**Overview → Filesystem storage** shows used and free bytes on the mounted node filesystem.
+On repeater builds with `LOG_ALWAYS=1`, **Logging** lists rotating files newest first,
+plus any saved ad-hoc capture. Select a file to read it, page through its entries,
+or download its text. **Refresh** reads the latest file sizes and packets. Choose **Info** for summaries
+or **Debug** for full packet bytes, then select **Apply level**. The setting persists
+after reboot and also applies to manual captures.
+
 ## HTTPS
 
 For TLS 1.2 on an ESP32 web build, run `git submodule update --init lib/MeshBearSSL/upstream` and add `-DMESH_WEB_TLS=1` to the target’s build flags. HTTP then redirects to HTTPS.

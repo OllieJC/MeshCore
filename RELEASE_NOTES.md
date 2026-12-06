@@ -1,3 +1,7 @@
+- Repeaters can save full packet bytes with `log level debug`. The Logging tab can change the level. Always-on capture blocks manual start and stop commands.
+- The web overview reports used and free filesystem space. Repeater builds with `LOG_ALWAYS=1` support reboot-persistent rotating packet capture and a Logging tab for browsing and downloads.
+- Added an Ethernet/Web repeater target for the Olimex ESP32-P4-DevKit and MOD-LoRa868 Rev C, with eRICA-868 RX and TX enable on GPIO18 and GPIO19. [Build and wiring](./variants/olimex_esp32_p4/README.md).
+- The P4 raises eRICA TX Enable 5 ms before starting the SX1276 transmitter. It waits for the calculated packet airtime and checks the SX1276 TxDone flag and interrupt before returning to receive.
 - The Olimex repeater retries a timed-out OTA radio probe once. `ota result` reports which transmission confirmed the image.
 - The Radio section keeps its mesh advert buttons visible with common browser content blockers.
 - Companion web chat shows received hop counts and observed repeats. Send Again reuses the original packet hash and restarts the displayed time and repeat count in the browser. Repeater and sensor consoles omit the chat, contact and map assets.

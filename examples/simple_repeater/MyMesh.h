@@ -37,6 +37,10 @@
 #include <helpers/RoutingPolicy.h>
 #include "RateLimiter.h"
 #include "PacketFilter.h"
+#include "PacketLogDetail.h"
+#if LOG_ALWAYS
+#include "RotatingPacketLog.h"
+#endif
 #include "BatteryGate.h"
 #include "FleetManager.h"
 #include "ChatBot.h"
@@ -114,6 +118,13 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   uint64_t uptime_millis;
   unsigned long next_local_advert, next_flood_advert;
   bool _logging;
+  PacketLogFlag logDebug{"/log_debug"};
+  PacketLogFrame logFrame;
+#if LOG_ALWAYS
+  RotatingPacketLog packetLogs;
+#endif
+  bool writePacketLogLine(const char* line, size_t n);
+  void writePacketLog(mesh::Packet* pkt, int len, const char* event, int score = 0);
   NodePrefs _prefs;
   ClientACL  acl;
   CommonCLI _cli;
@@ -188,6 +199,8 @@ protected:
   int searchChannelsByHash(const uint8_t* hash, mesh::GroupChannel channels[], int max_matches) override;
   void onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel, uint8_t* data, size_t len) override;
   const char* getLogDateTime() override;
+  // The dispatcher completes or times out each TX before it reads the next RX.
+  void logTxRaw(const uint8_t raw[], int len) override { logFrame.capture(raw, len); }
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
 
   void logRx(mesh::Packet* pkt, int len, float score) override;
@@ -297,6 +310,12 @@ public:
   void updateAdvertTimer() override;
   void updateFloodAdvertTimer() override;
 
+#if LOG_ALWAYS
+  RotatingPacketLog& logHistory() { return packetLogs; }
+  bool loggingActive() const { return _logging; }
+#endif
+  const char* packetLogLevel() const { return logDebug.get() ? "debug" : "info"; }
+  const char* setPacketLogLevel(const char* level);
   void setLoggingOn(bool enable) override { _logging = enable; }
 
   void eraseLogFile() override {

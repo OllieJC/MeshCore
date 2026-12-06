@@ -13,8 +13,10 @@ def check():
     config = ProjectConfig(str(root / "platformio.ini"), parse_extra=False)
     config.read(str(root / "variants/olimex_esp32_poe/platformio.ini"), parse_extra=False)
 
-    def profile(target):
-        flags = config.get("env:Olimex_ESP32_PoE_" + target, "build_flags")
+    config.read(str(root / "variants/olimex_esp32_p4/platformio.ini"), parse_extra=False)
+
+    def profile(target, board="Olimex_ESP32_PoE_"):
+        flags = config.get("env:" + board + target, "build_flags")
         args = [arg for flag in flags if flag.startswith(("-D", "-I", "-include"))
                 for arg in shlex.split(flag)]
         result = subprocess.check_output(["cc", "-E", "-dM", "-x", "c", *args, "-"],
@@ -25,6 +27,16 @@ def check():
         return tuple(macros.get(key) for key in (
             "P_LORA_DIO_0", "P_LORA_DIO_1", "P_LORA_BUSY", "P_LORA_RESET",
             "SX126X_RXEN", "PIN_BOARD_SDA", "PIN_BOARD_SCL"))
+
+    p4 = profile("SX1276_repeater", "Olimex_ESP32_P4_")
+    assert pins(p4) == ("37", "38", None, "8", None, "-1", "-1")
+    assert (p4["SX127X_RXEN"], p4["SX127X_TXEN"], p4["LORA_TX_POWER"]) == ("18", "19", "5")
+    assert p4["SX127X_VERIFY_TX_DONE"] == "1"
+    assert p4["MESH_WEB_TLS"] == p4["LOG_ALWAYS"] == "1"
+    assert p4["ERICA_TX_SETTLE_US"] == "5000"
+    assert tuple(p4[k] for k in ("P_LORA_MISO", "P_LORA_MOSI", "P_LORA_SCLK", "P_LORA_NSS")) == ("54", "53", "4", "5")
+    assert p4["SX127X_FORCE_RFO"] == p4["ARDUINO_USB_CDC_ON_BOOT"] == "1"
+    assert "ETHERNET_USE_ARDUINO_ETH" in p4 and "WEB_REQUIRE_CONFIGURED_PASSWORD" in p4
 
     split = (None, "33", "35", "RADIOLIB_NC", "32", None, None)
     wio = "SX1262_repeater"

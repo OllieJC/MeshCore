@@ -16,7 +16,11 @@
 // OTA slot, so their OTA ops are inert and need no decompressor.
 #if defined(ESP32)
 #define OTA_HAS_INFLATER
+#if __has_include(<rom/miniz.h>)
 #include <rom/miniz.h>
+#else
+#include <miniz.h>
+#endif
 struct ZInflater {
   tinfl_decompressor d;
   uint8_t* scratch;

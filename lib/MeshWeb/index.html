@@ -76,10 +76,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <section id="gate"><h1>Node access</h1><form id="login"><label><span>Admin password<span id="pinHint" hidden> or Bluetooth PIN</span></span><input id="credential" type="password" autocomplete="current-password" required maxlength="15"></label><button class="primary">Sign in</button></form></section>
 <div id="app" hidden>
 <span id="role" class="eyebrow"></span><h1 id="name"></h1><p id="board" class="board"></p>
-<nav aria-label="Console views"><select id="viewMenu" aria-label="Console view"></select><button data-tab="overview" aria-current="page">Overview</button><!-- social --><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><!-- /social --><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
+<nav aria-label="Console views"><select id="viewMenu" aria-label="Console view"></select><button data-tab="overview" aria-current="page">Overview</button><!-- social --><button data-tab="chat" hidden>Chat</button><button data-tab="contacts" hidden>Contacts</button><button data-tab="map" hidden>Map</button><!-- /social --><!-- logging --><button data-tab="logging">Logging</button><!-- /logging --><button data-tab="terminal">Terminal</button><button data-tab="firmware">Firmware</button><button data-tab="settings">Settings</button></nav>
 <section id="overview">
 <div class="grid"><article><div class="heading"><h2>Radio</h2></div><form id="radio" class="row end"><label>TX power (dBm)<input id="tx" type="number" required step="1"></label><label id="repeatBox" hidden>Repeating<select id="repeat"><option value="on">On</option><option value="off">Off</option></select></label><button>Apply</button></form><fieldset class="radioActions"><legend>Advertise node to mesh</legend><div class="row"><button data-advert="zerohop">Advert zerohop</button><button data-advert="flood">Advert flood</button></div></fieldset></article>
-<article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
+<article id="storageBox" hidden><h2>Filesystem storage</h2><dl id="storage"></dl></article><article><h2>Sensors</h2><dl id="sensors"></dl></article><article id="statsBox" class="wide" hidden><h2>Repeater statistics</h2><dl id="stats"></dl></article><article id="filterBox" class="wide" hidden><h2>Packet filter</h2><div id="filter" class="mono"></div></article></div>
 <p style="margin-top:16px"><button id="refresh">Refresh readings</button></p></section>
 <!-- social --><section id="chat" hidden><div class="chatGrid">
 <article id="chatList"><h2>Conversations</h2><input id="chatSearch" type="search" aria-label="Search conversations" placeholder="Search chats" autocomplete="off"><div id="channels"></div><details><summary>Join a channel</summary><form id="join" class="stack"><label>Channel name<input id="channelName" placeholder="#local" required maxlength="31"></label><label>Channel key (32 hex digits)<input id="channelKey" type="password" autocomplete="off" placeholder="Optional for #channels" pattern="[a-fA-F0-9]{32}" maxlength="32"></label><button>Join channel</button></form></details></article>
@@ -100,6 +100,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <label>New Wi-Fi password<input id="wifiKey" type="password" autocomplete="new-password" maxlength="63" minlength="8"><span class="hint">Leave blank to keep the saved password.</span></label><label class="check"><input id="openWifi" type="checkbox">Use an open network</label>
 <label>Idle timeout (minutes)<input id="idleMin" type="number" min="0" max="65535" step="1" required><span class="hint">0 keeps Wi-Fi on.</span></label>
 <label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article><!-- tls-settings --></div></section>
+<!-- logging --><section id="logging" hidden><article><div class="heading"><h2>Packet logs</h2><button id="logRefresh">Refresh</button></div>
+<p id="logMode"></p>
+<div class="row end"><label>Log level<select id="logLevel" disabled><option value="info">Info (summary)</option><option value="debug">Debug (full packet bytes)</option></select></label><button id="logLevelSave" disabled>Apply level</button></div>
+<div class="row end"><label>Log file<select id="logFile"></select></label><button id="logDownload">Download</button></div>
+<pre id="logText" tabindex="0" aria-label="Packet log entries"></pre><div class="row"><button id="logOlder">Older entries</button><span id="logPage"></span><button id="logNewer">Newer entries</button></div></article></section><!-- /logging -->
 <section id="terminal" hidden><article><h2>Command line</h2><pre id="history" role="log" aria-live="polite"></pre><form id="term" class="row end"><label>Command<input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="159" placeholder="get tx"></label><button class="primary">Run</button></form></article></section>
 <section id="firmware" hidden><div class="grid"><article><h2>Installed firmware</h2><dl id="buildInfo"></dl></article>
 <article><h2>Firmware update</h2><p id="firmwareHelp"></p><form id="upload" class="stack" hidden><label>Application .bin<input id="image" type="file" accept=".bin" required></label><button class="primary">Install and reboot</button></form><p id="uploadStatus" role="status"></p></article></div>
@@ -298,6 +303,13 @@ function showState(data) {
   el('filter').textContent = filter
     ? 'Limiter drops '+filter[1]+' · Budget aborts '+filter[2]+' · Airtime saved '+filter[3]+' s ('+filter[4]+'%)'+(filter[5].trim() ? ' · Rule hits '+filter[5].trim() : '')
     : data.filter || '';
+  el('storageBox').hidden = !data.storage;
+  el('storage').replaceChildren();
+  if (data.storage) {
+    for (const [key,label] of [['used','Used'],['free','Free']]) {
+      metric(el('storage'),label,data.storage[key].toLocaleString()+' bytes');
+    }
+  }
   el('statsBox').hidden = !data.stats;
   el('stats').replaceChildren(); el('sensors').replaceChildren();
   const statLabels = {battery_mv:'Battery (mV)',uptime_secs:'Uptime (s)',errors:'Error flags',queue_len:'Queued packets',noise_floor:'Noise floor (dBm)',last_rssi:'Last RSSI (dBm)',last_snr:'Last SNR (dB)',tx_air_secs:'TX airtime (s)',rx_air_secs:'RX airtime (s)',recv:'Packets received',sent:'Packets sent',flood_tx:'Flood TX',direct_tx:'Direct TX',flood_rx:'Flood RX',direct_rx:'Direct RX',recv_errors:'Receive errors'};
@@ -331,6 +343,7 @@ async function selectTab(id,focusedContact) {
   }
   if (window.socialViews) await window.socialViews.select(id,gen,focusedContact);
   if (gen !== generation) return;
+  if (id === 'logging') await window.packetLogs?.open();
   if (id === 'settings') {
     if (state.wifiSettings) {
       el('wifiPrefs').hidden = true;
@@ -518,6 +531,7 @@ for (const b of document.querySelectorAll('[data-advert]')) b.onclick=()=>action
   const {mode}=await api('/advert',{mode:b.dataset.advert});
   notify((mode==='flood'?'Flood':'Zerohop')+' advert queued.');
 },b);
+/* logging-script */
 api('/state').then(async data => {
   showState(data);
   let verdict;

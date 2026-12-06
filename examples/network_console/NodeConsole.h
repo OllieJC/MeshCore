@@ -24,6 +24,10 @@ inline uint32_t webBootId() {
 #endif
 
 #include "FirmwareConsole.h"
+#include "StorageInfo.h"
+#if LOG_ALWAYS && defined(WEB_REPEATER)
+#include "PacketLogConsole.h"
+#endif
 #if MESH_HAS_WIFI_STATION
 #include "WifiConsole.h"
 #endif
@@ -61,6 +65,7 @@ void command(const char* line, char* reply) {
 
 void snapshot(JsonDocument& out) {
   const auto prefs = the_mesh.getNodePrefs();
+  storageInfo(out);
   out["name"] = prefs->node_name;
   out["board"] = board.getManufacturerName();
   out["tx"] = prefs->tx_power_dbm;
@@ -107,6 +112,9 @@ void snapshot(JsonDocument& out) {
 const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
 #if MESH_HAS_WIFI_STATION
   if (!strcmp(path, "/api/wifi")) return wifiSettings(in, out);
+#endif
+#if LOG_ALWAYS && defined(WEB_REPEATER)
+  if (!strcmp(path, "/api/logs")) return packetLogApi(in, out);
 #endif
   if (!strcmp(path, "/api/advert")) {
     const char* mode = in["mode"] | "";

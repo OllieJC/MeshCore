@@ -6,6 +6,7 @@
 #include "../../ed25519/sha512.h"
 #ifdef ESP_PLATFORM
 #include <mbedtls/sha512.h>
+#include <mbedtls/version.h>
 #endif
 
 void webWipe(void* memory, size_t size) {
@@ -96,7 +97,11 @@ int webCryptStep(WebCrypt* w) {
     if (w->round % 7) n += append(input + n, w->passwordBytes, w->passwordLen);
     n += odd ? append(input + n, w->digest, 64) : append(input + n, w->passwordBytes, w->passwordLen);
 #ifdef ESP_PLATFORM
+#if MBEDTLS_VERSION_MAJOR >= 3
+    int rc = mbedtls_sha512(input, n, w->digest, 0);
+#else
     int rc = mbedtls_sha512_ret(input, n, w->digest, 0);
+#endif
 #else
     int rc = sha512(input, n, w->digest);
 #endif

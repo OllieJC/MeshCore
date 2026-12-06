@@ -554,6 +554,7 @@ const char *MyMesh::getLogDateTime() {
 }
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+  if (_logging && logDebug.get()) logFrame.capture(raw, len);
 #ifdef WITH_MQTT_OBSERVER
   mqttObserver.stageRaw(snr, rssi, raw, len);
 #endif
@@ -587,23 +588,7 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
   }
 #endif
 
-  if (_logging) {
-    File f = openAppend(PACKET_LOG_FILE);
-    if (f) {
-      f.print(getLogDateTime());
-      f.printf(": RX, len=%d (type=%d, route=%s, payload_len=%d) SNR=%d RSSI=%d score=%d", len,
-               pkt->getPayloadType(), pkt->isRouteDirect() ? "D" : "F", pkt->payload_len,
-               (int)_radio->getLastSNR(), (int)_radio->getLastRSSI(), (int)(score * 1000));
-
-      if (pkt->getPayloadType() == PAYLOAD_TYPE_PATH || pkt->getPayloadType() == PAYLOAD_TYPE_REQ ||
-          pkt->getPayloadType() == PAYLOAD_TYPE_RESPONSE || pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG) {
-        f.printf(" [%02X -> %02X]\n", (uint32_t)pkt->payload[1], (uint32_t)pkt->payload[0]);
-      } else {
-        f.printf("\n");
-      }
-      f.close();
-    }
-  }
+  if (_logging) writePacketLog(pkt, len, "RX", (int)(score * 1000));
 }
 
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
@@ -621,35 +606,60 @@ void MyMesh::logTx(mesh::Packet *pkt, int len) {
 #endif
   ota.onTxResult(pkt, OtaUpdate::TxResult::Sent);
 
-  if (_logging) {
-    File f = openAppend(PACKET_LOG_FILE);
-    if (f) {
-      f.print(getLogDateTime());
-      f.printf(": TX, len=%d (type=%d, route=%s, payload_len=%d)", len, pkt->getPayloadType(),
-               pkt->isRouteDirect() ? "D" : "F", pkt->payload_len);
-
-      if (pkt->getPayloadType() == PAYLOAD_TYPE_PATH || pkt->getPayloadType() == PAYLOAD_TYPE_REQ ||
-          pkt->getPayloadType() == PAYLOAD_TYPE_RESPONSE || pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG) {
-        f.printf(" [%02X -> %02X]\n", (uint32_t)pkt->payload[1], (uint32_t)pkt->payload[0]);
-      } else {
-        f.printf("\n");
-      }
-      f.close();
-    }
-  }
+  if (_logging) writePacketLog(pkt, len, "TX");
 }
 
 void MyMesh::logTxFailure(mesh::Packet *pkt, int len, OtaUpdate::TxResult result) {
   ota.onTxResult(pkt, result);
-  if (_logging) {
-    File f = openAppend(PACKET_LOG_FILE);
-    if (f) {
-      f.print(getLogDateTime());
-      f.printf(": TX FAIL!, len=%d (type=%d, route=%s, payload_len=%d)\n", len, pkt->getPayloadType(),
-               pkt->isRouteDirect() ? "D" : "F", pkt->payload_len);
-      f.close();
-    }
+  if (_logging) writePacketLog(pkt, len, "TX FAIL!");
+}
+
+void MyMesh::writePacketLog(mesh::Packet* pkt, int len, const char* event, int score) {
+  // One writer on the mesh loop. Keep the printable frame off the MCU stack.
+  static char line[PacketLogFrame::lineCapacity];
+  constexpr size_t summarySize = PacketLogFrame::summaryCapacity;
+  const unsigned type = pkt->getPayloadType();
+  int n = snprintf(line, summarySize, "%s: %s, len=%d (type=%u, route=%c, payload_len=%d)",
+                   getLogDateTime(), event, len, type, pkt->isRouteDirect() ? 'D' : 'F', pkt->payload_len);
+  if (n < 0 || (size_t)n >= summarySize) return;
+  if (!strcmp(event, "RX")) {
+    n += snprintf(line+n, summarySize-n, " SNR=%d RSSI=%d score=%d",
+                  (int)_radio->getLastSNR(), (int)_radio->getLastRSSI(), score);
   }
+  if ((size_t)n >= summarySize) return;
+  if (strcmp(event, "TX FAIL!") && (type == PAYLOAD_TYPE_PATH || type == PAYLOAD_TYPE_REQ ||
+      type == PAYLOAD_TYPE_RESPONSE || type == PAYLOAD_TYPE_TXT_MSG)) {
+    n += snprintf(line+n, summarySize-n, " [%02X -> %02X]", pkt->payload[1], pkt->payload[0]);
+  }
+  if ((size_t)n >= summarySize-1) return;
+  if (logDebug.get()) {
+    size_t limit = sizeof(line);
+#if LOG_ALWAYS
+    if (packetLogs.always() && limit > packetLogs.recordCapacity) limit = packetLogs.recordCapacity;
+#endif
+    logFrame.write(line, n, limit, [this](const char* data, size_t size) {
+      return writePacketLogLine(data, size);
+    });
+  } else {
+    line[n++] = '\n';
+    writePacketLogLine(line, n);
+  }
+}
+
+bool MyMesh::writePacketLogLine(const char* line, size_t n) {
+#if LOG_ALWAYS
+  if (packetLogs.always()) return packetLogs.writeLine(line, n);
+#endif
+  File f = openAppend(PACKET_LOG_FILE);
+  bool ok = f && f.write((const uint8_t*)line, n) == n;
+  f.close();
+  return ok;
+}
+
+const char* MyMesh::setPacketLogLevel(const char* level) {
+  bool debug = !strcmp(level, "debug");
+  if (!debug && strcmp(level, "info")) return "Use log level info or log level debug";
+  return logDebug.set(_fs, debug) ? nullptr : "Could not save log level";
 }
 
 int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
@@ -1252,6 +1262,11 @@ static bool otaSend(void* ctx, const uint8_t* payload, size_t len, uint32_t dela
 void MyMesh::begin(FILESYSTEM *fs) {
   mesh::Mesh::begin();
   _fs = fs;
+  logDebug.load(fs);
+#if LOG_ALWAYS
+  packetLogs.begin(fs);
+  _logging = packetLogs.always();
+#endif
   // load persisted prefs
   _cli.loadPrefs(_fs);
   loadNetworkPreferences(_prefs);
@@ -1429,6 +1444,18 @@ void MyMesh::updateFloodAdvertTimer() {
 }
 
 void MyMesh::dumpLogFile() {
+#if LOG_ALWAYS
+  if (packetLogs.always()) {
+    uint32_t id = packetLogs.newest(), offset = 0, size;
+    char buf[128];
+    size_t count;
+    while (id && packetLogs.read(id, offset, buf, sizeof(buf), size, count) && count) {
+      if (cliOutput().write((uint8_t*)buf, count) != count) break;
+      offset += count;
+    }
+    return;
+  }
+#endif
 #if defined(RP2040_PLATFORM)
   File f = _fs->open(PACKET_LOG_FILE, "r");
 #else
@@ -1620,6 +1647,30 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     command += 3;
   }
 
+  if (!strcmp(command, "log level")) { strcpy(reply, packetLogLevel()); return; }
+  if (!strncmp(command, "log level ", 10)) {
+    const char* error = setPacketLogLevel(command+10);
+    strcpy(reply, error ? error : packetLogLevel());
+    return;
+  }
+#if LOG_ALWAYS
+  if (!strcmp(command, "log always") || !strcmp(command, "log adhoc")) {
+    bool on = !strcmp(command, "log always");
+    if (!packetLogs.setAlways(on)) strcpy(reply, "Err - could not save logging mode");
+    else {
+      _logging = on;
+      strcpy(reply, on ? "OK - always logging" : "OK - ad-hoc logging stopped");
+    }
+    return;
+  }
+  if (packetLogs.always() && (!strncmp(command, "log start", 9) || !strncmp(command, "log stop", 8))) {
+    strcpy(reply, "Always logging enabled. Use log adhoc first, then log start or log stop.");
+    return;
+  }
+  if (packetLogs.always() && !strcmp(command, "log erase")) {
+    strcpy(reply, packetLogs.clear() ? "log erased" : "Err - could not erase log"); return;
+  }
+#endif
   // handle ACL related commands
   if (memcmp(command, "setperm ", 8) == 0) {   // format:  setperm {pubkey-hex} {permissions-int8}
     char* hex = &command[8];

@@ -15,6 +15,8 @@ general project, hardware support, and getting-started guide.
 
 Wi-Fi and Ethernet builds can be managed in a browser using the node's admin password or active Bluetooth PIN. The Firmware tab shows the installed build and accepts application updates on supported boards. [Network console guide](./docs/web_console.md).
 
+The Olimex ESP32-P4-DevKit supports an Ethernet/Web repeater with a MOD-LoRa868 Rev C on its pUEXT connector. [Build and wiring](./variants/olimex_esp32_p4/README.md).
+
 ### 📡 Packet filter
 
 A remote-configurable drop-rule engine for the `simple_repeater` firmware.
