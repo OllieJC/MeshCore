@@ -3,7 +3,7 @@
 #include "NetworkSetting.h"
 #include "WebConsoleControl.h"
 #if MESH_NTP
-#include "NtpClock.h"
+#include "ntp/NtpClock.h"
 #endif
 #if defined(ETHERNET_ENABLED) || MESH_HAS_WIFI_STATION
 #include "NetworkInterfaces.h"
@@ -22,7 +22,8 @@ void loadNetworkPreferences(Prefs& prefs) {
   auto* store = prefs.getCustom();
   meshWebLoadPreferences(store);
 #if MESH_NTP
-  ntp::begin(store);
+  ntp::begin();
+  ntp::loadPreferences(store);
 #elif defined(WITH_MQTT_OBSERVER)
   observerNtp().load(store);
 #endif

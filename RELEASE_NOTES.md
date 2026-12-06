@@ -1,3 +1,4 @@
+- Network builds with `MESH_NTP=1` use the shared UDP client for validated time replies. The Olimex P4 uses it over Ethernet, and manual sync still wakes idle companion Wi-Fi.
 - Repeaters can save full packet bytes with `log level debug`. The Logging tab can change the level. Always-on capture blocks manual start and stop commands.
 - The web overview reports used and free filesystem space. Repeater builds with `LOG_ALWAYS=1` support reboot-persistent rotating packet capture and a Logging tab for browsing and downloads.
 - ThinkNode M5 companions keep saved contacts and pack the latest signed advert with each one. Recovery from cached adverts respects the auto-add type and hop settings. At `MAX_CONTACTS`, enabling overwrite lets a new contact replace the least recently updated non-favourite. Other ESP32 companion builds can opt in with `MESH_PACKED_CONTACTS=1`.

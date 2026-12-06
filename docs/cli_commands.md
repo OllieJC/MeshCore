@@ -1202,11 +1202,12 @@ Enter a service name to see its status. Switch settings persist across reboots. 
 | --- | --- | --- | --- |
 | `web` | `set web on`, `set web off` | `MESH_WEB=1` is the default on Wi-Fi station and Ethernet builds. Set `MESH_WEB=0` to omit it. | Immediately |
 | `wifi` | `set wifi on`, `set wifi off` | `ENABLE_WIFI_INTERFACE` (companion), `WEB_WIFI_STATION` (sensor), or `WITH_MQTT_OBSERVER` (repeater) | Immediately. Enabling also wakes idle Wi-Fi. |
-| `ntp` | `set ntp on`, `set ntp off` | `MESH_NTP=1` on ESP32 network builds. MQTT observers use their own client via `WITH_MQTT_OBSERVER`. | Immediately for the network clock, at reboot for observers |
+| `ntp` | `set ntp on`, `set ntp off` | `MESH_NTP=1` on ESP32 network, Pico W Wi-Fi or RAK13800 Ethernet builds. MQTT observers use their own client via `WITH_MQTT_OBSERVER`. | Immediately for the network clock, at reboot for observers |
 | `eth`, `eth.status` | `set eth on`, `set eth off` | `ETHERNET_ENABLED` with the target’s Ethernet driver | Scheduled immediately for managed ESP32 EMAC, at reboot for other drivers |
 
 - `web fingerprint` prints the HTTPS certificate’s SHA-256 fingerprint. Requires `MESH_WEB_TLS=1` on an ESP32 web build.
-- `ntp sync` requests a time update and wakes idle Wi-Fi if needed. Requires `MESH_NTP=1`.
+- With `MESH_NTP=1`, `ntp` or `ntp status` shows the last accepted UTC epoch while online. `ntp sync` requests a fresh reading and wakes idle Wi-Fi. `ntp on` and `ntp off` are aliases for the saved switches.
+- The UDP client uses port 123 and checks that the response matches its request. ESP32 prefers the DHCP time server when the SDK supports it. The fallback is `pool.ntp.org`. Override the polling interval with `NTP_SYNC_INTERVAL_MS`. The default is the SDK sync interval where configured, otherwise three hours.
 - `eth restart` restarts the managed Ethernet driver and DHCP. Requires `ETHERNET_USE_ESP32_EMAC`.
 
 Wi-Fi companions and MQTT observers accept `set wifi.ssid <ssid>` and `set wifi.pwd <password>`. Read them with `get wifi.ssid` and `get wifi.pwd` (prints the password). Companions also support `set wifi.clear` to clear saved credentials, `get wifi.ip`, `get wifi.status`, `get wifi.enabled`, and `set wifi.enabled <0|1>`. See the [observer Wi-Fi settings](../MQTT_OBSERVER.md#wi-fi-and-time) for observer-specific commands.

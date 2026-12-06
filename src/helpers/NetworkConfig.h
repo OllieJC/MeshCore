@@ -9,6 +9,9 @@
 #ifndef MESH_NTP
   #define MESH_NTP 0
 #endif
-#if MESH_NTP && (!defined(ESP32) || defined(WITH_MQTT_OBSERVER))
-  #error "MESH_NTP requires ESP32 and exclusive ownership of SNTP"
+#if MESH_NTP && defined(WITH_MQTT_OBSERVER)
+  #error "The MQTT observer manages its own network clock"
+#endif
+#if MESH_NTP && !defined(ESP32) && !(defined(RP2040_PLATFORM) && MESH_HAS_WIFI_STATION) && !(defined(NRF52_PLATFORM) && defined(ETHERNET_USE_RAK13800))
+  #error "MESH_NTP requires ESP32, Pico W Wi-Fi or RAK13800 Ethernet"
 #endif

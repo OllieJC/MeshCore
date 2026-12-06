@@ -7,7 +7,7 @@
   #include <WiFi.h>
 #endif
 #if MESH_NTP
-  #include <helpers/NtpClock.h>
+  #include <helpers/ntp/NtpClock.h>
   #include <helpers/NetworkInterfaces.h>
   #include "TimePage.h"
 #endif
