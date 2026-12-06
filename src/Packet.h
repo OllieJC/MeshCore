@@ -95,7 +95,8 @@ public:
   uint8_t getPayloadVer() const { return (header >> PH_VER_SHIFT) & PH_VER_MASK; }
 
   uint8_t getPathHashSize() const { return (path_len >> 6) + 1; }
-  uint8_t getPathHashCount() const { return path_len & 63; }
+  static uint8_t getPathHashCount(uint8_t encoded) { return encoded & 63; }
+  uint8_t getPathHashCount() const { return getPathHashCount(path_len); }
   uint8_t getPathByteLen() const { return getPathHashCount() * getPathHashSize(); }
   void setPathHashCount(uint8_t n) { path_len &= ~63; path_len |= n; }
   void setPathHashSizeAndCount(uint8_t sz, uint8_t n) { path_len = ((sz - 1) << 6) | (n & 63); }

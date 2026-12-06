@@ -48,8 +48,9 @@ static struct {
     if (removed || !lookupContactByPubKey(key, PUB_KEY_SIZE)) return false;
     removed = true; return true;
   }
-  void setContactFavourite(ContactInfo& c, bool fav) {
+  bool setContactFavourite(ContactInfo& c, bool fav) {
     if (c.isFav() != fav) { c.flags = (c.flags & ~1) | fav; ++contactWrites; }
+    return true;
   }
   bool send(uint8_t type, uint32_t time, const char* text, ChatPacketHash* hash) {
     mesh::Packet pkt;

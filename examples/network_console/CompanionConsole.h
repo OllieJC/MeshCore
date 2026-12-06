@@ -85,7 +85,7 @@ const char* contactCardApi(JsonObjectConst in, JsonDocument& out) {
         return nullptr;
       }
       if (in["action"] != "favourite" || !in["favourite"].is<bool>()) return "Invalid contact action";
-      the_mesh.setContactFavourite(*contact, in["favourite"].as<bool>());
+      if (!the_mesh.setContactFavourite(*contact, in["favourite"].as<bool>())) return "Could not save favourite";
     }
     writeContactCard(out, *contact);
     return nullptr;

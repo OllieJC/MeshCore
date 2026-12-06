@@ -7,6 +7,9 @@
 
 struct ContactInfo {
   mesh::Identity id;
+#if MESH_PACKED_CONTACTS
+  uint16_t storage_slot = UINT16_MAX;
+#endif
   char name[32];
   uint8_t type;   // on of ADV_TYPE_*
   uint8_t flags;
@@ -35,3 +38,24 @@ struct ContactInfo {
 private:
   mutable uint8_t shared_secret[PUB_KEY_SIZE];
 };
+
+class ContactAutoAdd {
+protected:
+  virtual bool shouldAutoAddContactType(uint8_t type) const { return true; }
+  virtual uint8_t getAutoAddMaxHops() const { return 0; }
+
+public:
+  bool acceptsNewContact(uint8_t type, uint8_t hops) const {
+    const uint8_t limit = getAutoAddMaxHops();  // 0 = unlimited, 1 = direct only
+    return shouldAutoAddContactType(type) && (!limit || hops < limit);
+  }
+};
+
+// Receiver-local time makes the policy independent of the sender's clock.
+inline ContactInfo* oldestNonFavourite(ContactInfo* contacts, size_t count) {
+  ContactInfo* oldest = nullptr;
+  for (size_t i = 0; i < count; ++i) {
+    if (!contacts[i].isFav() && (!oldest || contacts[i].lastmod < oldest->lastmod)) oldest = &contacts[i];
+  }
+  return oldest;
+}

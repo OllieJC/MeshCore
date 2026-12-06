@@ -86,20 +86,9 @@ ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only) {
     }
   } else {
     if (num_contacts < MAX_ANON_CONTACTS+MAX_CONTACTS) {
-      return &contacts[num_contacts++];
+      return &contacts[num_contacts];
     } else if (shouldOverwriteWhenFull()) {
-      // Find oldest non-favourite contact by oldest lastmod timestamp
-      for (int i = MAX_ANON_CONTACTS; i < num_contacts; i++) {
-        bool is_favourite = (contacts[i].flags & 0x01) != 0;
-        if (!is_favourite && contacts[i].lastmod < oldest_lastmod) {
-          oldest_lastmod = contacts[i].lastmod;
-          oldest_idx = i;
-        }
-      }
-      if (oldest_idx >= 0) {
-        onContactOverwrite(contacts[oldest_idx].id.pub_key);
-        return &contacts[oldest_idx];
-      }
+      return oldestNonFavourite(contacts + MAX_ANON_CONTACTS, getNumContacts());
     }
   }
   return NULL; // no space, no overwrite or all contacts are all favourites
@@ -155,49 +144,36 @@ void BaseChatMesh::onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, 
 
   bool is_new = false; // true = not in contacts[], false = exists in contacts[]
   if (from == NULL) {
-    if (!shouldAutoAddContactType(parser.getType())) {
+    if (!acceptsNewContact(parser.getType(), packet->getPathHashCount())) {
       ContactInfo ci;
       populateContactFromAdvert(ci, id, parser, timestamp);
       onDiscoveredContact(ci, true, packet->path_len, packet->path);       // let UI know
       return;
     }
 
-    // check hop limit for new contacts (0 = no limit, 1 = direct (0 hops), N = up to N-1 hops)
-    uint8_t max_hops = getAutoAddMaxHops();
-    if (max_hops > 0 && packet->getPathHashCount() >= max_hops) {
-      ContactInfo ci;
-      populateContactFromAdvert(ci, id, parser, timestamp);
-      onDiscoveredContact(ci, true, packet->path_len, packet->path);       // let UI know
-      return;
-    }
-
-    from = allocateContactSlot();
-    if (from == NULL) {
-      ContactInfo ci;
-      populateContactFromAdvert(ci, id, parser, timestamp);
-      onDiscoveredContact(ci, true, packet->path_len, packet->path);
+    ContactInfo candidate;
+    populateContactFromAdvert(candidate, id, parser, timestamp);
+    from = installContact(candidate, temp_buf, plen, false);
+    if (!from) {
       onContactsFull();
-      MESH_DEBUG_PRINTLN("onAdvertRecv: unable to allocate contact slot for new contact");
+      onDiscoveredContact(candidate, true, packet->path_len, packet->path);
       return;
     }
-    
-    populateContactFromAdvert(*from, id, parser, timestamp);
-    from->sync_since = 0;
-    from->shared_secret_valid = false;
+  } else {
+    ContactInfo updated = *from;
+    StrHelper::strncpy(updated.name, parser.getName(), sizeof(updated.name));
+    updated.type = parser.getType();
+    if (parser.hasLatLon()) {
+      updated.gps_lat = parser.getIntLat();
+      updated.gps_lon = parser.getIntLon();
+    }
+    updated.last_advert_timestamp = timestamp;
+    updated.lastmod = getRTCClock()->getCurrentTime();
+    if (!persistContact(updated, temp_buf, plen)) return;
+    *from = updated;
   }
 
-  // update
-  putBlobByKey(id.pub_key, PUB_KEY_SIZE, temp_buf, plen);
-  StrHelper::strncpy(from->name, parser.getName(), sizeof(from->name));
-  from->type = parser.getType();
-  if (parser.hasLatLon()) {
-    from->gps_lat = parser.getIntLat();
-    from->gps_lon = parser.getIntLon();
-  }
-  from->last_advert_timestamp = timestamp;
-  from->lastmod = getRTCClock()->getCurrentTime();
-
-  onDiscoveredContact(*from, is_new, packet->path_len, packet->path);       // let UI know
+  onDiscoveredContact(*from, is_new, packet->path_len, packet->path);
 }
 
 int BaseChatMesh::searchPeersByHash(const uint8_t* hash) {
@@ -890,14 +866,27 @@ ContactInfo* BaseChatMesh::lookupContactByPubKey(const uint8_t* pub_key, int pre
   return NULL;  // not found
 }
 
-bool BaseChatMesh::addContact(const ContactInfo& contact) {
-  ContactInfo* dest = allocateContactSlot(contact.type == ADV_TYPE_NONE);
-  if (dest) {
-    *dest = contact;
-    dest->shared_secret_valid = false; // mark shared_secret as needing calculation
-    return true;  // success
+ContactInfo* BaseChatMesh::installContact(ContactInfo& c, const uint8_t* advert, int length, bool restoring) {
+  bool transient = c.type == ADV_TYPE_NONE;
+  ContactInfo* dest = allocateContactSlot(transient);
+  if (!dest) return nullptr;
+  bool replacing = !transient && dest != contacts + num_contacts;
+  if (!transient && !restoring) {
+#if MESH_PACKED_CONTACTS
+    c.storage_slot = replacing ? dest->storage_slot : UINT16_MAX;
+#endif
+    if (!persistContact(c, advert, length)) return nullptr;
+    if (replacing) onContactOverwrite(dest->id.pub_key);
   }
-  return false;
+  if (!transient && !replacing) ++num_contacts;
+  *dest = c;
+  dest->shared_secret_valid = false;
+  return dest;
+}
+
+bool BaseChatMesh::addContact(const ContactInfo& contact, bool restoring) {
+  ContactInfo c = contact;
+  return installContact(c, nullptr, 0, restoring);
 }
 
 bool BaseChatMesh::removeContact(ContactInfo& contact) {

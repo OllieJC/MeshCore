@@ -354,7 +354,9 @@ uint8_t MyMesh::getAutoAddMaxHops() const {
 }
 
 void MyMesh::onContactOverwrite(const uint8_t* pub_key) {
-    _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE); // delete from storage
+#if !MESH_PACKED_CONTACTS
+  _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
+#endif
   if (_serial->isConnected()) {
     out_frame[0] = PUSH_CODE_CONTACT_DELETED;
     memcpy(&out_frame[1], pub_key, PUB_KEY_SIZE);
@@ -403,7 +405,9 @@ void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
 
   if (_listener) _listener->onDiscoveredContact(contact, is_new, path_len, path);
 
+#if !MESH_PACKED_CONTACTS
   if (!is_new) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
+#endif
 }
 
 static int sort_by_recent(const void *a, const void *b) {
@@ -425,7 +429,7 @@ void MyMesh::onContactPathUpdated(const ContactInfo &contact) {
   memcpy(&out_frame[1], contact.id.pub_key, PUB_KEY_SIZE);
   _serial->writeFrame(out_frame, 1 + PUB_KEY_SIZE); // NOTE: app may not be connected
 
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  deferContactSave(contact);
 }
 
 ContactInfo*  MyMesh::processAck(const uint8_t *data) {
@@ -545,6 +549,9 @@ void MyMesh::sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pk
 void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
                            const char *text) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
+#if MESH_PACKED_CONTACTS
+  deferContactSave(from); // last heard changes on a direct message
+#endif
   queueMessage(from, TXT_TYPE_PLAIN, pkt, sender_timestamp, NULL, 0, text);
 }
 
@@ -569,7 +576,7 @@ void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uin
                                  const uint8_t *sender_prefix, const char *text) {
   markConnectionActive(from);
   // from.sync_since change needs to be persisted
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  deferContactSave(from);
   queueMessage(from, TXT_TYPE_SIGNED_PLAIN, pkt, sender_timestamp, sender_prefix, 4, text);
 }
 
@@ -1033,7 +1040,7 @@ void MyMesh::begin() {
   _active_ble_pin = _prefs.ble_pin;
 
   resetContacts();
-  _store->loadContacts(this);
+  _store->loadContacts(this, *this);
   bootstrapRTCfromContacts();
   addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure public channel
   _store->loadChannels(this);
@@ -1365,27 +1372,34 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (recipient) {
       recipient->out_path_len = OUT_PATH_UNKNOWN;
       // recipient->lastmod = ??   shouldn't be needed, app already has this version of contact
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+      deferContactSave(*recipient);
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // unknown contact
     }
-  } else if (cmd_frame[0] == CMD_ADD_UPDATE_CONTACT && len >= 1 + 32 + 2 + 1) {
+  } else if (cmd_frame[0] == CMD_ADD_UPDATE_CONTACT && len >= 1 + 32 + 2 + 1 + MAX_PATH_SIZE + 32 + 4) {
     uint8_t *pub_key = &cmd_frame[1];
     ContactInfo *recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     uint32_t last_mod = getRTCClock()->getCurrentTime();  // fallback value if not present in cmd_frame
     if (recipient) {
-      updateContactFromFrame(*recipient, last_mod, cmd_frame, len);
-      recipient->lastmod = last_mod;
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-      writeOKFrame();
+      ContactInfo updated = *recipient;
+      updateContactFromFrame(updated, last_mod, cmd_frame, len);
+      updated.lastmod = last_mod;
+      if (contactChanged(updated)) {
+        *recipient = updated;
+        writeOKFrame();
+      } else {
+        writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+      }
     } else {
-      ContactInfo contact;
+      ContactInfo contact{};
       updateContactFromFrame(contact, last_mod, cmd_frame, len);
       contact.lastmod = last_mod;
       contact.sync_since = 0;
       if (addContact(contact)) {
+#if !MESH_PACKED_CONTACTS
         dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+#endif
         writeOKFrame();
       } else {
         writeErrFrame(ERR_CODE_TABLE_FULL);
@@ -1588,7 +1602,7 @@ void MyMesh::handleCmdFrame(size_t len) {
           writeOKFrame();
           // re-load contacts, to invalidate ecdh shared_secrets
           resetContacts();
-          _store->loadContacts(this);
+          _store->loadContacts(this, *this);
         } else {
           writeErrFrame(ERR_CODE_FILE_IO_ERROR);
         }
@@ -2110,23 +2124,59 @@ static bool save_filter(const ContactInfo& c) {
 
 bool MyMesh::deleteContactByKey(const uint8_t* pub_key) {
   ContactInfo* contact = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
-  if (!contact || !removeContact(*contact)) return false;
+  if (!contact || contact->type == ADV_TYPE_NONE) return false;
+#if MESH_PACKED_CONTACTS
+  if (!_store->packed.erase(contact->storage_slot)) return false;
+#else
   _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
   dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-  return true;
+#endif
+  return removeContact(*contact);
 }
 
 #if MESH_WEB
-void MyMesh::setContactFavourite(ContactInfo& contact, bool favourite) {
-  if (contact.isFav() == favourite) return;
-  contact.flags = (contact.flags & ~1) | favourite;
-  contact.lastmod = getRTCClock()->getCurrentTimeUnique();
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+bool MyMesh::setContactFavourite(ContactInfo& contact, bool favourite) {
+  if (contact.isFav() == favourite) return true;
+  ContactInfo updated = contact;
+  updated.flags = (updated.flags & ~1) | favourite;
+  updated.lastmod = getRTCClock()->getCurrentTimeUnique();
+  if (!contactChanged(updated)) return false;
+  contact = updated;
+  return true;
 }
 #endif
 
-void MyMesh::saveContacts() {
-  _store->saveContacts(this, save_filter);
+#if MESH_PACKED_CONTACTS
+bool MyMesh::persistContact(ContactInfo& c, const uint8_t* advert, int len) {
+  if (c.storage_slot == UINT16_MAX) {
+    int slot = _store->packed.freeSlot();
+    if (slot < 0) return false;
+    c.storage_slot = slot;
+  }
+  return _store->packed.put(c, advert, len);
+}
+#endif
+
+void MyMesh::deferContactSave(const ContactInfo& c) {
+#if MESH_PACKED_CONTACTS
+  if (c.type == ADV_TYPE_NONE) return;
+  _store->packed.markDirty(c.storage_slot);
+  if (dirty_contacts_expiry) return;
+#endif
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+}
+
+bool MyMesh::contactChanged(const ContactInfo& c) {
+#if MESH_PACKED_CONTACTS
+  return c.type == ADV_TYPE_NONE || _store->packed.put(c);
+#else
+  deferContactSave(c);
+  return true;
+#endif
+}
+
+bool MyMesh::saveContacts(bool dirtyOnly) {
+  return _store->saveContacts(this, save_filter, dirtyOnly);
 }
 
 void MyMesh::enterCLIRescue() {
@@ -2486,8 +2536,7 @@ void MyMesh::loop() {
 
   // is there are pending dirty contacts write needed?
   if (dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry)) {
-    saveContacts();
-    dirty_contacts_expiry = 0;
+    dirty_contacts_expiry = saveContacts(true) ? 0 : futureMillis(LAZY_CONTACTS_WRITE_DELAY);
   }
 }
 

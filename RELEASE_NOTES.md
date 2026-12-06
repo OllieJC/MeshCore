@@ -1,5 +1,6 @@
 - Repeaters can save full packet bytes with `log level debug`. The Logging tab can change the level. Always-on capture blocks manual start and stop commands.
 - The web overview reports used and free filesystem space. Repeater builds with `LOG_ALWAYS=1` support reboot-persistent rotating packet capture and a Logging tab for browsing and downloads.
+- ThinkNode M5 companions keep saved contacts and pack the latest signed advert with each one. Recovery from cached adverts respects the auto-add type and hop settings. At `MAX_CONTACTS`, enabling overwrite lets a new contact replace the least recently updated non-favourite. Other ESP32 companion builds can opt in with `MESH_PACKED_CONTACTS=1`.
 - Added an Ethernet/Web repeater target for the Olimex ESP32-P4-DevKit and MOD-LoRa868 Rev C, with eRICA-868 RX and TX enable on GPIO18 and GPIO19. [Build and wiring](./variants/olimex_esp32_p4/README.md).
 - The P4 raises eRICA TX Enable 5 ms before starting the SX1276 transmitter. It waits for the calculated packet airtime and checks the SX1276 TxDone flag and interrupt before returning to receive.
 - The Olimex repeater retries a timed-out OTA radio probe once. `ota result` reports which transmission confirmed the image.

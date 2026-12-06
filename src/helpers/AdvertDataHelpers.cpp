@@ -1,4 +1,5 @@
 #include <helpers/AdvertDataHelpers.h>
+#include <stdio.h>
 #include <helpers/UTF8Helpers.h>
 
   uint8_t AdvertDataBuilder::encodeTo(uint8_t app_data[]) {

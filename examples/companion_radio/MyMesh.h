@@ -129,7 +129,7 @@ public:
   bool requestWebTelemetry(const ContactInfo& peer, uint32_t& tag, uint32_t& timeout) {
     return sendRequest(peer, REQ_TYPE_GET_TELEMETRY_DATA, tag, timeout) != MSG_SEND_FAILED;
   }
-  void setContactFavourite(ContactInfo& contact, bool favourite);
+  bool setContactFavourite(ContactInfo& contact, bool favourite);
 #endif
   void saveChannels() { _store->saveChannels(this); }
   bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply, bool allowPassword = false);
@@ -199,7 +199,7 @@ protected:
   void onSendTimeout() override;
 
   // DataStoreHost methods
-  bool onContactLoaded(const ContactInfo& contact) override { return addContact(contact); }
+  bool onContactLoaded(const ContactInfo& contact) override { return addContact(contact, true); }
   bool getContactForSave(uint32_t idx, ContactInfo& contact) override { return getContactByIdx(idx, contact); }
   bool onChannelLoaded(uint8_t channel_idx, const ChannelDetails& ch) override { return setChannel(channel_idx, ch); }
   bool getChannelForSave(uint8_t channel_idx, ChannelDetails& ch) override { return getChannel(channel_idx, ch); }
@@ -241,18 +241,31 @@ private:
   void addToOfflineQueue(const uint8_t frame[], int len);
   int getFromOfflineQueue(uint8_t frame[]);
   int getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]) override { 
+#if MESH_PACKED_CONTACTS
+    auto* c = lookupContactByPubKey(key, key_len);
+    ContactInfo saved;
+    uint8_t len = 0;
+    if (!c || !_store->packed.get(c->storage_slot, saved, dest_buf, &len) || !saved.id.matches(c->id)) return 0;
+    return len;
+#else
     return _store->getBlobByKey(key, key_len, dest_buf);
+#endif
   }
+#if MESH_PACKED_CONTACTS
+  bool persistContact(ContactInfo& c, const uint8_t* advert, int len) override;
+#else
   bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], int len) override {
     return _store->putBlobByKey(key, key_len, src_buf, len);
   }
-
+#endif
+  void deferContactSave(const ContactInfo& contact);
+  bool contactChanged(const ContactInfo& contact);
   void checkCLIRescueCmd();
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;
 
   // helpers, short-cuts
-  void saveContacts();
+  bool saveContacts(bool dirtyOnly = false);
 
   DataStore* _store;
   NodePrefs _prefs;
