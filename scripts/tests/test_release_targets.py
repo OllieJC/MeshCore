@@ -13,7 +13,7 @@ class ReleaseTargetsTest(unittest.TestCase):
                 "#!/bin/bash\n"
                 "printf '%s\\n' Board_repeater Board_repeater_bridge_espnow "
                 "Board_repeater_ Board_repeater_ethernet Board_repeater_observer "
-                "Board_companion_radio_usb Board_room_server\n"
+                "Board_companion_radio_wifi_ble_observer Board_companion_radio_usb Board_room_server\n"
             )
             result = subprocess.run(
                 ["bash", str(script), "__list"],
@@ -24,7 +24,7 @@ class ReleaseTargetsTest(unittest.TestCase):
             self.assertEqual(result.stdout.splitlines(), [
                 "Board_repeater", "Board_repeater_bridge_espnow",
                 "Board_repeater_", "Board_repeater_ethernet",
-                "Board_repeater_observer",
+                "Board_repeater_observer", "Board_companion_radio_wifi_ble_observer",
             ])
 
 

@@ -1,7 +1,6 @@
 # MQTT Observer Firmware: User Guide
 
-An optional build of the `simple_repeater` firmware that publishes the traffic a
-repeater hears to one or two MQTT brokers. Point it at a broker (a public
+An optional repeater or ThinkNode M5 companion build that publishes radio traffic to one or two MQTT brokers. Point it at a broker (a public
 analyzer, or your own Mosquitto) and the node becomes a live feed for map,
 coverage, and packet-analysis tools, with no computer or companion app attached to
 the node. It is a **best-effort** observation feed, not a packet archive.
@@ -55,7 +54,8 @@ observer boards:
   SX1262, T-Beam SX1276
 - **RAK**: 3112
 - **Station**: G2, G3
-- **ThinkNode**: M7
+- **ThinkNode**: M7 repeater and M5 Wi-Fi/BLE companion
+- **Olimex**: ESP32-P4 Ethernet repeater with the SX1276 and eRICA-868
 - **Seeed**: XIAO S3 WIO
 
 Observer targets ship in the **same release** as the plain repeater firmware:
@@ -78,6 +78,16 @@ the firmware with certificate validation on, which needs a valid device clock (t
 syncs NTP itself).
 
 ---
+
+## Web settings and MeshRank
+
+Open **Settings → MQTT observer** on an observer-enabled web console. Choose a broker slot, edit its settings and save. **Refresh status** shows the connection, publish and drop counters, and the last broker error. Password and token fields stay blank when reading settings.
+
+To configure [MeshRank](https://meshrank.net/meshcoretomqtt/meshrank.toml), download its anonymous TOML preset, select the file under **Load broker preset**, enter your three-character IATA code, and save. The form imports one anonymous TCP broker with verified TLS, a 60-second keepalive, QoS 0, and non-retained packet and status topics. It uses the node's public key for `{PUBLIC_KEY}`. Capture and status switches are shared across broker slots. A fixed QoS of 0 also disables the observer's QoS 1 liveness probes. Use `get mqtt1.qos` or `set mqtt1.qos auto` to inspect or restore the default policy.
+
+To register an existing MeshRank observer, select its current broker slot and load the account’s `99-user.toml` override. Save to switch its packet and status topics to the registered uplink while keeping its public-key identity and IATA setting.
+
+The `ThinkNode_M5_companion_radio_wifi_ble_observer` and `Olimex_ESP32_P4_SX1276_repeater_observer` targets share their base target's web OTA identifier and partitions. The M5 uses the companion's saved Wi-Fi and the P4 uses Ethernet. Both use the node's NTP settings. An enabled, configured broker keeps M5 Wi-Fi awake while Wi-Fi is enabled. The M5 holds its 256-frame offline companion queue in PSRAM. If PSRAM is unavailable it can buffer 16 frames. It uses NimBLE with the existing companion UART service and PIN. A previously paired phone may need to pair again.
 
 ## Quick start
 

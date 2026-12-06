@@ -1,4 +1,5 @@
 #pragma once
+#include <helpers/NetworkConfig.h>
 #include <helpers/ConfigSerializer.h>
 #include <helpers/NetworkSetting.h>
 #include <helpers/WebConsoleControl.h>
@@ -12,13 +13,13 @@
 #endif
 
 struct StationValues {
-#ifndef WITH_MQTT_OBSERVER
+#ifndef MQTT_OBSERVER_MANAGES_WIFI
   char ssid[33] = {}, password[64] = {};
   const char* network() const { return ssid[0] ? ssid : WIFI_SSID; }
   const char* key() const { return ssid[0] ? password : WIFI_PWD; }
 #endif
   enum : uint8_t { Off, On, OnDemand };
-#ifdef WITH_MQTT_OBSERVER
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
   uint8_t enabled = OnDemand;  // Follow broker and OTA demand until explicitly set.
 #else
   uint8_t enabled = On;
@@ -45,7 +46,7 @@ public:
     });
   }
 
-#ifdef WITH_MQTT_OBSERVER
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
   uint8_t modeFor(WifiIdle::Change change) const {
     return enabled == On && change == WifiIdle::Sleep ? uint8_t(OnDemand) : enabled;
   }
@@ -58,7 +59,7 @@ public:
   }
 protected:
   void structure() override {
-#ifndef WITH_MQTT_OBSERVER
+#ifndef MQTT_OBSERVER_MANAGES_WIFI
     def("ssid", ssid, sizeof(ssid));
     def("pwd", password, sizeof(password));
 #endif

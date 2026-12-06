@@ -13,7 +13,7 @@
 #include <WiFi.h>
 #endif
 
-#ifdef WITH_MQTT_OBSERVER
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
 inline BootNetworkSetting& observerNtp() { static BootNetworkSetting ntp("ntp"); return ntp; }
 #endif
 
@@ -24,7 +24,7 @@ void loadNetworkPreferences(Prefs& prefs) {
 #if MESH_NTP
   ntp::begin();
   ntp::loadPreferences(store);
-#elif defined(WITH_MQTT_OBSERVER)
+#elif defined(MQTT_OBSERVER_MANAGES_WIFI)
   observerNtp().load(store);
 #endif
 #if defined(ETHERNET_ENABLED) && !defined(ETHERNET_USE_ESP32_EMAC)
@@ -51,7 +51,7 @@ inline bool networkCommand(const char* cmd, char* reply) {
   if (meshWebCommand(cmd, reply)) return true;
 #if MESH_NTP
   if (ntp::handleCommand(cmd, reply, CLI_REPLY_MAX)) return true;
-#elif defined(WITH_MQTT_OBSERVER)
+#elif defined(MQTT_OBSERVER_MANAGES_WIFI)
   auto& ntp = observerNtp();
   if (!strcmp(cmd, "ntp")) {
     snprintf(reply, CLI_REPLY_MAX, "NTP %s%s", ntp.active ? "on (MQTT observer)" : "off", ntp.pending());

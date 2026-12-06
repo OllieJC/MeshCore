@@ -1409,7 +1409,11 @@ void MyMesh::begin(FILESYSTEM *fs) {
   radio2.begin(_fs);
 #ifdef WITH_MQTT_OBSERVER
   mqttObserver.begin(_fs, &self_id, _prefs.node_name, board.getManufacturerName(),
-                     FIRMWARE_VERSION, _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr, _prefs.wifi.enabled);
+                     FIRMWARE_VERSION, _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
+                     , _prefs.wifi.enabled
+#endif
+  );
   mqttObserver.setStatusStatsFn(mqttStatusStats, this);
 #endif
   acl.load(_fs, self_id);
@@ -1844,8 +1848,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     }
   }
 #ifdef WITH_MQTT_OBSERVER
-  else if (stationCommand(command, reply, _prefs.wifi, [this] { return savePrefsChecked(); }) ||
-           mqttObserver.handleCommand(command, reply)) {
+  else if (
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
+      stationCommand(command, reply, _prefs.wifi, [this] { return savePrefsChecked(); }) ||
+#else
+      (!strncmp(command, "get mqtt", 8) || !strncmp(command, "set mqtt", 8) || !strcmp(command, "mqtt recover")) &&
+#endif
+      mqttObserver.handleCommand(command, reply)) {
     // observer configuration and status commands
   }
 #endif

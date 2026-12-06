@@ -238,7 +238,7 @@ documentation, not optional docs.
 - `MQTTObserver.h/.cpp`: ESP32-only observer: Wi-Fi/NTP, up to two broker slots,
   Ed25519 JWT or user/pass auth, receive/TX capture hooks, bounded RAM event
   queue, heap-headroom connect gate, `mqtt*`/`wifi*` CLI.
-- `MQTTObserverConfig.h`: config model and codec (`/mqtt_prefs` payload v5;
+- `MQTTObserverConfig.h`: config model and codec (`/mqtt_prefs` payload v6, reads v5;
   `MQTT_OBSERVER_MAX_BROKERS`, queue capacity).
 - `MQTTObserverRecord.h`: record framing (magic `MQO1`, CRC-16 over the
   payload) and header, version and checksum checks.
@@ -252,10 +252,10 @@ documentation, not optional docs.
   packet and raw messages (the reference observer schema).
 
 `observer_targets.ini` (repo root) defines the optional
-`*_repeater_observer` PlatformIO environments. It is pulled in through
+`*_observer` PlatformIO environments for repeaters and companions. It is pulled in through
 `platformio.ini`'s `extra_configs`, so those environments are part of the
 resolved config. What marks an environment as an observer is the
-`_repeater_observer` name suffix, not membership in that file.
+`_observer` name suffix, not membership in that file.
 
 **Tests:** behavior-level native googletest suites, one per feature, each
 reached through the same entry points a user or the firmware would:

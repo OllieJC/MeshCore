@@ -144,7 +144,7 @@ void loop() {
 #if MESH_WEB
   serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif
-#ifdef WITH_MQTT_OBSERVER
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
   const auto& wifi = the_mesh.getNodePrefs()->wifi;
   auto change = wifi.poll([] { return board.getBattMilliVolts(); });
   if (change != WifiIdle::None) the_mesh.observer().setWifiMode(wifi.modeFor(change));

@@ -122,14 +122,14 @@ patterns, and the security model: **[FLEET.md](./FLEET.md)**
 
 ### 📶 MQTT observer
 
-An optional firmware build that publishes the traffic a repeater hears to one
+An optional firmware build that publishes traffic from a repeater or the ThinkNode M5 companion to one
 or two MQTT brokers, turning the node into a live feed for map, coverage, and
 packet-analysis tools, no computer or companion app attached to it. It
 captures **before** the packet filter and battery gate, so it observes packets
 the node will not forward, and it uplinks its own adverts by default so the
 node appears in the feed. ESP32 boards only; two broker slots with
 Ed25519-signed JWT or username/password auth, TLS with a valid clock, and a
-bounded best-effort queue that rides out broker outages.
+bounded best-effort queue that rides out broker outages. Web builds expose broker settings and status in Settings and can import the anonymous MeshRank TOML preset.
 
 → Full guide, including the build targets, broker setup, CLI reference, and the
 message schema: **[MQTT_OBSERVER.md](./MQTT_OBSERVER.md)**

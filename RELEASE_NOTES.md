@@ -1,3 +1,4 @@
+- Added MQTT observer builds for the ThinkNode M5 Wi-Fi/BLE companion and Olimex P4 Ethernet repeater. Observer-enabled web consoles can configure brokers, import the anonymous MeshRank TOML preset and show connection and publish status.
 - Network builds with `MESH_NTP=1` use the shared UDP client for validated time replies. The Olimex P4 uses it over Ethernet, and manual sync still wakes idle companion Wi-Fi.
 - Repeaters can save full packet bytes with `log level debug`. The Logging tab can change the level. Always-on capture blocks manual start and stop commands.
 - The web overview reports used and free filesystem space. Repeater builds with `LOG_ALWAYS=1` support reboot-persistent rotating packet capture and a Logging tab for browsing and downloads.

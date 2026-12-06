@@ -31,7 +31,12 @@ public:
 
 #if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
 
+#include <esp_idf_version.h>
+#if ESP_IDF_VERSION_MAJOR >= 5
+#include <NetworkClientSecure.h>
+#else
 #include <WiFiClientSecure.h>
+#endif
 
 class MQTTObserver;
 
@@ -57,7 +62,11 @@ private:
   bool setUrl(const char* url);
 
   MQTTObserver* _observer = nullptr;
+#if ESP_IDF_VERSION_MAJOR >= 5
+  NetworkClientSecure _client;
+#else
   WiFiClientSecure _client;
+#endif
   HttpPhase _phase = HttpPhase::Idle;
   uint32_t _max_bytes = 0;
   uint32_t _received = 0;

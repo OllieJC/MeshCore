@@ -6,9 +6,13 @@
 #include "MQTTObserverRecord.h"
 #include "../simple_repeater/CliUtil.h"
 #include <Utils.h>
+#if MESH_HAS_WIFI_STATION
 #include <WiFi.h>
+#endif
 #include <freertos/task.h>
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
 #include <esp_wifi.h>
+#endif
 #include <helpers/NetworkServices.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/base64.h>
@@ -75,7 +79,7 @@ bool secureUri(const char* uri) {
 
 bool sameBrokerConnection(const MQTTObserverBrokerConfig& a,
                           const MQTTObserverBrokerConfig& b) {
-  return a.enabled == b.enabled && a.port == b.port &&
+  return a.enabled == b.enabled && a.qos_zero == b.qos_zero && a.port == b.port &&
          strcmp(a.server, b.server) == 0 && strcmp(a.username, b.username) == 0 &&
          strcmp(a.password, b.password) == 0 && strcmp(a.audience, b.audience) == 0 &&
          strcmp(a.owner, b.owner) == 0 && strcmp(a.email, b.email) == 0;
@@ -180,7 +184,10 @@ bool MQTTObserver::ready(const MQTTObserverConfig& config, size_t slot) const {
   if (slot >= MQTT_OBSERVER_MAX_BROKERS) return false;
   const MQTTObserverBrokerConfig& broker = config.brokers[slot];
   bool needs_iata = !broker.topic[0] || strstr(broker.topic, "{iata}") != nullptr;
-  return broker.enabled && config.wifi_ssid[0] && broker.server[0] &&
+  return broker.enabled && broker.server[0] &&
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
+         config.wifi_ssid[0] &&
+#endif
          (!needs_iata || (config.iata[0] && strcmp(config.iata, "XXX") != 0)) &&
          MQTTObserverConfigCodec::valid(config);
 }
@@ -224,6 +231,10 @@ bool MQTTObserver::saveConfig() {
   portENTER_CRITICAL(&_config_mux);
   _io_config = _config;
   portEXIT_CRITICAL(&_config_mux);
+  return persistConfig();
+}
+
+bool MQTTObserver::persistConfig() {
   if (MQTTObserverRecord::encode(_io_config, _save_record, sizeof(_save_record)) !=
       sizeof(_save_record)) {
     _save_state.retryLater();
@@ -600,10 +611,12 @@ void MQTTObserver::deferReconnect(size_t slot, uint32_t now, uint8_t reason) {
 
 void MQTTObserver::worker() {
   bool runtime_config_initialized = false;
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
   char active_ssid[sizeof(_config.wifi_ssid)] = {};
   char active_password[sizeof(_config.wifi_password)] = {};
   char active_ntp_server[sizeof(_config.ntp_server)] = {};
   uint8_t active_wifi_power_save = 0xff;
+#endif
 
   while (true) {
     copyConfig(_work_config);
@@ -612,11 +625,13 @@ void MQTTObserver::worker() {
       // Force the Wi-Fi station to rejoin. A broker that keeps the old
       // connection/session can refuse the in-process reconnect; the new
       // station/TCP/TLS state is what a reboot provides, without rebooting.
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
       active_ssid[0] = 1;   // never equal to the configured SSID
       active_ssid[1] = 0;
       active_password[0] = 1;
       active_password[1] = 0;
       active_ntp_server[0] = 0;
+#endif
       for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++) {
         _brokers[i].configured = false;
         _brokers[i].closed_failures.store(0, std::memory_order_relaxed);
@@ -626,22 +641,28 @@ void MQTTObserver::worker() {
     for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++)
       have_ready_broker = have_ready_broker || ready(_work_config, i);
 
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
     const uint8_t wifiMode = _wifi_mode.load();
     const bool requested = wifiMode == StationValues::On || _station_request.load(std::memory_order_relaxed) ||
                            _ota_station_hold.load(std::memory_order_relaxed);
     bool station_wanted = wifiMode != StationValues::Off && MQTTObserverOtaStationPolicy::stationWanted(
         have_ready_broker, requested, _work_config.wifi_ssid[0]);
+#else
+    const bool station_wanted = have_ready_broker;
+#endif
     if (!station_wanted) {
       for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++) {
         disconnectBroker(i);
         _brokers[i].state.store(_work_config.brokers[i].enabled ? STATE_CONFIG : STATE_OFF,
                                 std::memory_order_relaxed);
       }
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
       if (_wifi_started) {
         WiFi.disconnect(true, false);
         WiFi.mode(WIFI_OFF);
         _wifi_started = false;
       }
+#endif
       runtime_config_initialized = false;
       _state.store(STATE_CONFIG, std::memory_order_relaxed);
       trackDisconnectedQueue(now);
@@ -649,6 +670,7 @@ void MQTTObserver::worker() {
       continue;
     }
 
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
     bool wifi_changed = _wifi_started &&
         (strcmp(active_ssid, _work_config.wifi_ssid) != 0 ||
          strcmp(active_password, _work_config.wifi_password) != 0);
@@ -677,7 +699,10 @@ void MQTTObserver::worker() {
       _state.store(STATE_WIFI, std::memory_order_relaxed);
     }
 
-    if (WiFi.status() != WL_CONNECTED) {
+#else
+    constexpr bool wifi_changed = false;
+#endif
+    if (!networkReady()) {
       for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++) {
         disconnectBroker(i);
         if (_work_config.brokers[i].enabled)
@@ -689,6 +714,7 @@ void MQTTObserver::worker() {
       continue;
     }
 
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
     if (active_wifi_power_save != _work_config.wifi_power_save) {
       wifi_ps_type_t power_save = _work_config.wifi_power_save == 1 ? WIFI_PS_NONE :
                                   _work_config.wifi_power_save == 2 ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM;
@@ -702,12 +728,15 @@ void MQTTObserver::worker() {
       configTime(0, 0, active_ntp_server, "time.google.com", "time.cloudflare.com");
       _last_ntp_request = now ? now : 1;
     }
+#endif
     time_t epoch = time(nullptr);
     if (epoch < static_cast<time_t>(kMinimumValidTime)) {
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
       if (observerNtp().active && (!_last_ntp_request || static_cast<uint32_t>(now - _last_ntp_request) >= 30000)) {
         configTime(0, 0, ntp_server, "time.google.com", "time.cloudflare.com");
         _last_ntp_request = now ? now : 1;
       }
+#endif
       for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++)
         if (_work_config.brokers[i].enabled)
           _brokers[i].state.store(STATE_TIME, std::memory_order_relaxed);
@@ -931,8 +960,8 @@ bool MQTTObserver::publishStatus(size_t slot, const MQTTObserverConfig& config) 
                                            topic, sizeof(topic))) return false;
   size_t written = 0;
   if (!buildStatusMessage(_json, sizeof(_json), written)) return false;
-  int msg_id = runtime.client->publish(topic, 1, false, _json, written, true);
-  if (msg_id >= 0) runtime.probe.noteProbe(msg_id, millis());
+  int msg_id = runtime.client->publish(topic, broker.qos_zero ? 0 : 1, false, _json, written, !broker.qos_zero);
+  if (msg_id >= 0 && !broker.qos_zero) runtime.probe.noteProbe(msg_id, millis());
   return msg_id >= 0;
 }
 
@@ -953,7 +982,7 @@ bool MQTTObserver::publishEvent(const Event& event, const MQTTObserverConfig& co
     if (!broker.enabled || !runtime.client || !runtime.client->connected()) continue;
     // With status off, a packet (else raw) publish doubles as the liveness
     // probe; at most one QoS 1 message per broker is in flight at a time.
-    bool probe_due = MQTTObserverConnectionPolicy::livenessProbeDue(
+    bool probe_due = !broker.qos_zero && MQTTObserverConnectionPolicy::livenessProbeDue(
         config.status_enabled != 0, runtime.probe.outstanding(),
         now, runtime.probe.lastProbeMs(),
         static_cast<uint32_t>(config.status_interval_minutes) * 60000UL);
@@ -1039,9 +1068,14 @@ void MQTTObserver::markDirty() {
 // The device facts the CLI reports: the observer fills them in, the command
 // handling itself lives in MQTTObserverCli (host-tested).
 void MQTTObserver::cliFacts(MQTTObserverCliFacts& facts) {
+#if MESH_HAS_WIFI_STATION
   facts.wifi_up = WiFi.status() == WL_CONNECTED;
   facts.wifi_rssi = facts.wifi_up ? WiFi.RSSI() : 0;
   IPAddress ip = WiFi.localIP();
+#else
+  IPAddress ip = ethernetAddress();
+  facts.wifi_up = ip != IPAddress();
+#endif
   for (int i = 0; i < 4; i++) facts.wifi_ip[i] = ip[i];
   facts.clock_valid = time(nullptr) >= static_cast<time_t>(kMinimumValidTime);
   facts.free_heap = ESP.getFreeHeap();
@@ -1085,6 +1119,37 @@ void MQTTObserver::cliFacts(MQTTObserverCliFacts& facts) {
 
 #if MESH_WEB
 #include <helpers/wifi/WifiIdle.h>
+const char* MQTTObserver::webSettings(JsonArrayConst commands, JsonDocument& out) {
+  MQTTObserverCliFacts facts;
+  cliFacts(facts);
+  if (commands.size() > 32) return "Too many observer settings";
+  copyConfig(_io_config);
+  bool dirty = false;
+  for (JsonVariantConst item : commands) {
+    JsonString str = item.as<JsonString>();
+    if (!str || str.size() > 159 || str.size() != strlen(str.c_str()) ||
+        strpbrk(str.c_str(), "\r\n") || strncmp(str.c_str(), "set mqtt", 8)) return "Invalid observer setting";
+    char reply[CLI_REPLY_MAX] = {};
+    bool changed = false;
+    if (!mqttObserverCliCommand(_io_config, _origin_source, facts, str.c_str(), reply, &changed) ||
+        strncmp(reply, "OK", 2)) {
+      out["reason"] = reply[0] ? reply : "Unknown observer setting";
+      return out["reason"].as<const char*>();
+    }
+    dirty |= changed;
+  }
+  if (dirty) {
+    if (!persistConfig()) return "Could not save observer settings";
+    // Staging validation also uses _io_config. Restore the exact committed bytes.
+    if (!MQTTObserverRecord::decode(_save_record, sizeof(_save_record), _io_config)) return "Invalid observer record";
+    portENTER_CRITICAL(&_config_mux);
+    _config = _io_config;
+    portEXIT_CRITICAL(&_config_mux);
+  }
+  out["slots"] = MQTT_OBSERVER_MAX_BROKERS;
+  return nullptr;
+}
+
 void MQTTObserver::webNetwork(char (&network)[33], const char* ssid, const char* password) {
   portENTER_CRITICAL(&_config_mux);
   if (ssid) strcpy(_config.wifi_ssid, ssid);
@@ -1095,16 +1160,20 @@ void MQTTObserver::webNetwork(char (&network)[33], const char* ssid, const char*
 }
 #endif
 
-bool MQTTObserver::handleCommand(char* command, char* reply) {
+bool MQTTObserver::handleCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
   if (strcmp(command, "mqtt recover") == 0) {
     // Diagnostic/manual recovery: rejoin the Wi-Fi station so both slots get
     // fresh TCP/TLS state without rebooting the repeater.
     _recover_requested.store(true, std::memory_order_relaxed);
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
     snprintf(reply, CLI_REPLY_MAX, "OK - Wi-Fi reset requested");
+#else
+    snprintf(reply, CLI_REPLY_MAX, "OK - broker reconnect requested");
+#endif
     return true;
   }
-#if defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA)   // matches ESP32Board's OTA gate
+#if defined(MQTT_OBSERVER_MANAGES_WIFI) && defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA)   // matches ESP32Board's OTA gate
   if (MQTTObserverOtaStationPolicy::isOtaCommand(command)) {
     // The web uploader needs the station associated before the common CLI
     // prints its LAN address. An online fetch only arms the request: its reply

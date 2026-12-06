@@ -25,34 +25,62 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
 
   // Create the BLE Device
   BLEDevice::init(dev_name);
+#if MESH_NIMBLE
+  BLEDevice::setSecurityAuth(true, true, true);
+  BLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  BLEDevice::setSecurityPasskey(pin_code);
+#else
   BLEDevice::setSecurityCallbacks(this);
-  BLEDevice::setMTU(MAX_FRAME_SIZE);
+
 
   BLESecurity  sec;
   sec.setStaticPIN(pin_code);
   sec.setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
 
-  //BLEDevice::setPower(ESP_PWR_LVL_N8);
+#endif
+  BLEDevice::setMTU(MAX_FRAME_SIZE);
 
   // Create the BLE Server
   pServer = BLEDevice::createServer();
+#if MESH_NIMBLE
+  pServer->advertiseOnDisconnect(false);
+  pServer->setCallbacks(this, false);
+#else
   pServer->setCallbacks(this);
+#endif
 
   // Create the BLE Service
   pService = pServer->createService(SERVICE_UUID);
 
   // Create a BLE Characteristic
+#if MESH_NIMBLE
+  pTxCharacteristic = pService->createCharacteristic(CHARACTERISTIC_UUID_TX, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::NOTIFY);
+  auto* pRxCharacteristic = pService->createCharacteristic(CHARACTERISTIC_UUID_RX, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_AUTHEN);
+#else
   pTxCharacteristic = pService->createCharacteristic(CHARACTERISTIC_UUID_TX, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
   pTxCharacteristic->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
   pTxCharacteristic->addDescriptor(new BLE2902());
 
   BLECharacteristic * pRxCharacteristic = pService->createCharacteristic(CHARACTERISTIC_UUID_RX, BLECharacteristic::PROPERTY_WRITE);
   pRxCharacteristic->setAccessPermissions(ESP_GATT_PERM_WRITE_ENC_MITM);
+#endif
   pRxCharacteristic->setCallbacks(this);
 
   pServer->getAdvertising()->addServiceUUID(SERVICE_UUID);
 }
 
+#if MESH_NIMBLE
+void SerialBLEInterface::onConnect(BLEServer* server, ble_gap_conn_desc* peer) {
+  last_conn_id = peer->conn_handle;
+  if (!_isEnabled) { server->disconnect(last_conn_id); return; }
+  BLEDevice::startSecurity(last_conn_id);
+}
+
+void SerialBLEInterface::onAuthenticationComplete(ble_gap_conn_desc* peer) {
+  deviceConnected = _isEnabled && peer->sec_state.authenticated && peer->sec_state.encrypted;
+  if (!deviceConnected) pServer->disconnect(peer->conn_handle);
+}
+#else
 // -------- BLESecurityCallbacks methods
 
 uint32_t SerialBLEInterface::onPassKeyRequest() {
@@ -101,6 +129,8 @@ void SerialBLEInterface::onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param
   BLE_DEBUG_PRINTLN("onMtuChanged(), mtu=%d", pServer->getPeerMTU(param->mtu.conn_id));
 }
 
+#endif
+
 void SerialBLEInterface::onDisconnect(BLEServer* pServer) {
   BLE_DEBUG_PRINTLN("onDisconnect()");
   deviceConnected = false;
@@ -111,9 +141,17 @@ void SerialBLEInterface::onDisconnect(BLEServer* pServer) {
 
 // -------- BLECharacteristicCallbacks methods
 
+#if MESH_NIMBLE
+void SerialBLEInterface::onWrite(BLECharacteristic* pCharacteristic, ble_gap_conn_desc* peer) {
+  if (!_isEnabled || !peer->sec_state.authenticated || !peer->sec_state.encrypted) return;
+  auto value = pCharacteristic->getValue();
+  const uint8_t* rxValue = value.data();
+  int len = value.size();
+#else
 void SerialBLEInterface::onWrite(BLECharacteristic* pCharacteristic, esp_ble_gatts_cb_param_t* param) {
   uint8_t* rxValue = pCharacteristic->getData();
   int len = pCharacteristic->getLength();
+#endif
 
   if (len > MAX_FRAME_SIZE) {
     BLE_DEBUG_PRINTLN("ERROR: onWrite(), frame too big, len=%d", len);
@@ -160,7 +198,9 @@ void SerialBLEInterface::disable() {
 
   pServer->getAdvertising()->stop();
   pServer->disconnect(last_conn_id);
+#if !MESH_NIMBLE
   pService->stop();
+#endif
   oldDeviceConnected = deviceConnected = false;
   adv_restart_time = 0;
 }

@@ -1,14 +1,22 @@
 #pragma once
 
 #include "../BaseSerialInterface.h"
+#if MESH_NIMBLE
+#include <NimBLEDevice.h>
+#else
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
-class SerialBLEInterface : public BaseSerialInterface, BLESecurityCallbacks, BLEServerCallbacks, BLECharacteristicCallbacks {
+class SerialBLEInterface : public BaseSerialInterface,
+#if !MESH_NIMBLE
+                           BLESecurityCallbacks,
+#endif
+                           BLEServerCallbacks, BLECharacteristicCallbacks {
   BLEServer *pServer;
   BLEService *pService;
   BLECharacteristic * pTxCharacteristic;
@@ -35,6 +43,11 @@ class SerialBLEInterface : public BaseSerialInterface, BLESecurityCallbacks, BLE
   void clearBuffers();
 
 protected:
+#if MESH_NIMBLE
+  void onConnect(BLEServer* server, ble_gap_conn_desc* peer) override;
+  void onAuthenticationComplete(ble_gap_conn_desc* peer) override;
+  void onWrite(BLECharacteristic* characteristic, ble_gap_conn_desc* peer) override;
+#else
   // BLESecurityCallbacks methods
   uint32_t onPassKeyRequest() override;
   void onPassKeyNotify(uint32_t pass_key) override;
@@ -46,10 +59,12 @@ protected:
   void onConnect(BLEServer* pServer) override;
   void onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t *param) override;
   void onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) override;
-  void onDisconnect(BLEServer* pServer) override;
+
 
   // BLECharacteristicCallbacks methods
   void onWrite(BLECharacteristic* pCharacteristic, esp_ble_gatts_cb_param_t* param) override;
+#endif
+  void onDisconnect(BLEServer* pServer) override;
 
 public:
   SerialBLEInterface() {

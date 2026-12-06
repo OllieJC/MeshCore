@@ -85,6 +85,10 @@ struct AdvertPath {
   uint8_t path[MAX_PATH_SIZE];
 };
 
+#ifdef WITH_MQTT_OBSERVER
+#include "../mqtt_observer/MQTTObserver.h"
+#endif
+
 class MyMesh : public BaseChatMesh, public DataStoreHost {
 public:
   MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store);
@@ -95,6 +99,9 @@ public:
 
   const char *getNodeName();
   NodePrefs *getNodePrefs();
+#ifdef WITH_MQTT_OBSERVER
+  MQTTObserver& observer() { return mqttObserver; }
+#endif
   uint32_t getBLEPin();
   void setBLEPin(uint32_t active_pin);
 
@@ -135,7 +142,13 @@ protected:
 #if MESH_WEB
   const mesh::Packet* receivingPacket = nullptr;
   mesh::DispatcherAction onRecvPacket(mesh::Packet* pkt) override;
+#endif
+#if MESH_WEB || defined(WITH_MQTT_OBSERVER)
   void logRx(mesh::Packet* pkt, int len, float score) override;
+#endif
+#ifdef WITH_MQTT_OBSERVER
+  MQTTObserver mqttObserver;
+  void logTx(mesh::Packet* pkt, int) override { mqttObserver.captureTx(pkt); }
 #endif
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
   bool isAutoAddEnabled() const override;
@@ -281,7 +294,15 @@ private:
     bool isChannelMsg() const;
   };
   int offline_queue_len;
+#if defined(WITH_MQTT_OBSERVER) && defined(BOARD_HAS_PSRAM)
+  // Leave internal RAM available for simultaneous Wi-Fi, HTTPS, BLE and MQTT.
+  Frame fallback_queue[OFFLINE_QUEUE_SIZE < 16 ? OFFLINE_QUEUE_SIZE : 16];
+  Frame* offline_queue = fallback_queue;
+  int offline_queue_capacity = sizeof(fallback_queue) / sizeof(Frame);
+#else
   Frame offline_queue[OFFLINE_QUEUE_SIZE];
+  static constexpr int offline_queue_capacity = OFFLINE_QUEUE_SIZE;
+#endif
 
   struct AckTableEntry {
     unsigned long msg_sent;

@@ -39,6 +39,29 @@ struct ObserverCliTest : public ::testing::Test {
   std::string said() const { return std::string(reply.c_str()); }
 };
 
+TEST_F(ObserverCliTest, FixedQosAndOriginalBrokerUriRoundTrip) {
+  ASSERT_TRUE(run("set mqtt1.server mqtts://meshrank.net"));
+  ASSERT_TRUE(run("get mqtt1.uri"));
+  EXPECT_EQ(said(), "mqtts://meshrank.net");
+  ASSERT_TRUE(run("set mqtt1.qos 0"));
+  ASSERT_TRUE(run("get mqtt1.qos"));
+  EXPECT_EQ(said(), "0");
+  uint8_t record[MQTTObserverRecord::kRecordSize];
+  ASSERT_EQ(MQTTObserverRecord::encode(config, record, sizeof(record)), sizeof(record));
+  MQTTObserverConfig restored;
+  ASSERT_TRUE(MQTTObserverRecord::decode(record, sizeof(record), restored));
+  EXPECT_TRUE(restored.brokers[0].qos_zero);
+  ASSERT_TRUE(run("set mqtt1.qos auto"));
+  ASSERT_EQ(MQTTObserverRecord::encode(config, record, sizeof(record)), sizeof(record));
+  record[4] = 5;
+  uint16_t crc = crc16_ccitt(record, sizeof(record) - 2);
+  record[sizeof(record) - 2] = crc & 0xff;
+  record[sizeof(record) - 1] = crc >> 8;
+  ASSERT_TRUE(MQTTObserverRecord::decode(record, sizeof(record), restored));
+  EXPECT_FALSE(restored.brokers[0].qos_zero);
+  EXPECT_STREQ(restored.brokers[0].server, "mqtts://meshrank.net");
+}
+
 TEST_F(ObserverCliTest, SharedSettersAnswerAndStore) {
   EXPECT_TRUE(run("set mqtt.iata sea"));
   EXPECT_EQ(said(), "OK - MQTT setting saved");
@@ -313,7 +336,7 @@ TEST(MQTTObserverConfig, RoundTripsTwoBrokerSettings) {
   strcpy(config.brokers[1].username, "second-user");
 
   EXPECT_EQ(MQTT_OBSERVER_CONFIG_BROKER_CAPACITY, 2u);
-  EXPECT_EQ(MQTTObserverConfigCodec::kVersion, 5);
+  EXPECT_EQ(MQTTObserverConfigCodec::kVersion, 6);
   EXPECT_EQ(MQTTObserverConfigCodec::kPayloadSize, 1509u);
   EXPECT_EQ(MQTTObserverRecord::kRecordSize, 1518u);
   uint8_t payload[MQTTObserverConfigCodec::kPayloadSize];

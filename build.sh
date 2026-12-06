@@ -200,7 +200,7 @@ build_all_firmwares_by_suffix() {
 }
 
 get_observer_envs() {
-  get_pio_envs_ending_with_string "_repeater_observer"
+  get_pio_envs_ending_with_string "_observer"
 }
 
 build_observer_firmwares() {

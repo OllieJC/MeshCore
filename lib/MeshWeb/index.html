@@ -99,7 +99,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;min-height:120px
 <!-- /social --><article id="wifiSettings" hidden><h2>Wi-Fi</h2><form id="wifiPrefs" class="stack"><label>SSID<input id="ssid" maxlength="32" required autocomplete="off"></label>
 <label>New Wi-Fi password<input id="wifiKey" type="password" autocomplete="new-password" maxlength="63" minlength="8"><span class="hint">Leave blank to keep the saved password.</span></label><label class="check"><input id="openWifi" type="checkbox">Use an open network</label>
 <label>Idle timeout (minutes)<input id="idleMin" type="number" min="0" max="65535" step="1" required><span class="hint">0 keeps Wi-Fi on.</span></label>
-<label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article><!-- tls-settings --></div></section>
+<label>Always-on voltage (V)<input id="keepVolts" type="number" min="0.001" max="65.535" step="0.001" required><span class="hint">Above this voltage Wi-Fi stays on.</span></label><button>Save Wi-Fi settings</button></form></article><!-- observer-settings --><!-- tls-settings --></div></section>
 <!-- logging --><section id="logging" hidden><article><div class="heading"><h2>Packet logs</h2><button id="logRefresh">Refresh</button></div>
 <p id="logMode"></p>
 <div class="row end"><label>Log level<select id="logLevel" disabled><option value="info">Info (summary)</option><option value="debug">Debug (full packet bytes)</option></select></label><button id="logLevelSave" disabled>Apply level</button></div>
@@ -208,7 +208,7 @@ function syncSettingsVisibility() {
   window.socialViews?.visibility(companion);
   viewMenu.replaceChildren(...tabs.filter(b => !b.hidden).map(b => new Option(b.textContent, b.dataset.tab)));
   viewMenu.value = tab;
-  el('noSettings').hidden = companion || state?.wifiSettings === true || !!el('tlsPrefs');
+  el('noSettings').hidden = companion || state?.wifiSettings === true || !!el('tlsPrefs') || !!el('mqttSettings');
   el('wifiSettings').hidden = !state?.wifiSettings;
 }
 function theme(mode) {
@@ -230,6 +230,7 @@ function signedOut(options) {
   window.socialViews?.reset();
   state = null;
   recentCommands = []; recallDepth = 0; commandDraft = '';
+  window.observerSettings?.reset();
   el('wifiPrefs').reset(); el('tlsPrefs')?.reset();
   el('app').hidden = el('logout').hidden = true;
   el('gate').hidden = false;
@@ -345,6 +346,8 @@ async function selectTab(id,focusedContact) {
   if (gen !== generation) return;
   if (id === 'logging') await window.packetLogs?.open();
   if (id === 'settings') {
+    await window.observerSettings?.open(gen);
+    if (generation !== gen) return;
     if (state.wifiSettings) {
       el('wifiPrefs').hidden = true;
       const wifi = await api('/wifi');
@@ -531,6 +534,7 @@ for (const b of document.querySelectorAll('[data-advert]')) b.onclick=()=>action
   const {mode}=await api('/advert',{mode:b.dataset.advert});
   notify((mode==='flood'?'Flood':'Zerohop')+' advert queued.');
 },b);
+/* observer-script */
 /* logging-script */
 api('/state').then(async data => {
   showState(data);

@@ -9,7 +9,7 @@
 #if defined(ESP32) && defined(WITH_MQTT_OBSERVER)
 
 #include <Arduino.h>
-#include <WiFi.h>
+#include <helpers/NetworkInterfaces.h>
 #include <ctype.h>
 #include <esp_crt_bundle.h>
 #include <stdio.h>
@@ -56,6 +56,8 @@ void OnlineOtaNetEsp32::begin(MQTTObserver* observer) {
   // client. Load it once here, not on every connect or redirect.
 #if !defined(ESP_IDF_VERSION_MAJOR) || ESP_IDF_VERSION_MAJOR < 5
   _client.setCACertBundle(x509_crt_bundle);
+#else
+  _client.useBuiltinCACertBundle();
 #endif
 }
 
@@ -64,7 +66,7 @@ void OnlineOtaNetEsp32::requestStation(bool want) {
 }
 
 bool OnlineOtaNetEsp32::stationConnected() {
-  return WiFi.status() == WL_CONNECTED;
+  return networkReady();
 }
 
 bool OnlineOtaNetEsp32::clockValid() {
@@ -108,8 +110,6 @@ OnlineOtaNet::Step OnlineOtaNetEsp32::step(const uint8_t** out, size_t* len, uin
     // DNS, TCP and TLS use the framework's socket timeout; later phases poll
     // available() and never wait on the link.
     _client.setTimeout(kSocketTimeoutSec);
-    // IDF5's NetworkClientSecure uses a different bundle API and is not used
-    // by any current observer target; the SHA gate still verifies the image.
     if (!_client.connect(_host, 443)) {
       *err = ONLINE_ERR_TLS;
       cancel();

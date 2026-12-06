@@ -1,5 +1,6 @@
 #pragma once
 
+#include <helpers/NetworkConfig.h>
 #include "Mesh.h"
 #include <helpers/IdentityStore.h>
 #include <helpers/SensorManager.h>
@@ -23,13 +24,13 @@
 #define LOOP_DETECT_MODERATE  2
 #define LOOP_DETECT_STRICT    3
 
-#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if defined(WEB_WIFI_STATION) || defined(MQTT_OBSERVER_MANAGES_WIFI)
 #include <helpers/wifi/StationSettings.h>
 #endif
 
 class NodePrefs : public ConfigSerializer {
 public:
-#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if defined(WEB_WIFI_STATION) || defined(MQTT_OBSERVER_MANAGES_WIFI)
   StationSettings wifi;
 #endif
   // in-memory backing data
@@ -276,7 +277,7 @@ protected:
     def("repeat", repeat);
     def("room", room);
     def("power", power);
-#if defined(WEB_WIFI_STATION) || defined(WITH_MQTT_OBSERVER)
+#if defined(WEB_WIFI_STATION) || defined(MQTT_OBSERVER_MANAGES_WIFI)
     def("wifi", wifi);
 #endif
     def("custom", custom);

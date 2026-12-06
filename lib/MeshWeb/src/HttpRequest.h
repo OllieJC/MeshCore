@@ -11,7 +11,11 @@
 // One bounded HTTP/1.x request per connection. Retain only the headers we use.
 struct HttpRequest {
   enum Result { Pending, Ready, Upload, Invalid };
+#ifdef WITH_MQTT_OBSERVER
+  static constexpr size_t maxBody = 2048;  // A single atomic broker settings form.
+#else
   static constexpr size_t maxBody = 640;
+#endif
   char data[maxBody + 1] = {};
   char digest[65] = {};
   char passwordHash[107] = {}; // $6$ + 16 salt characters + $ + 86 digest characters.

@@ -231,7 +231,7 @@ bool MyMesh::Frame::isChannelMsg() const {
 }
 
 void MyMesh::addToOfflineQueue(const uint8_t frame[], int len) {
-  if (offline_queue_len >= OFFLINE_QUEUE_SIZE) {
+  if (offline_queue_len >= offline_queue_capacity) {
     MESH_DEBUG_PRINTLN("WARN: offline_queue is full!");
     int pos = 0;
     while (pos < offline_queue_len) {
@@ -297,13 +297,21 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
   return _prefs.multi_acks;
 }
 
+#if MESH_WEB || defined(WITH_MQTT_OBSERVER)
+void MyMesh::logRx(mesh::Packet* pkt, int, float score) {
 #if MESH_WEB
-void MyMesh::logRx(mesh::Packet* pkt, int, float) {
   nodeweb::messages.heard(*pkt, getRTCClock()->getCurrentTime());
+#endif
+#ifdef WITH_MQTT_OBSERVER
+  mqttObserver.capture(pkt, score);
+#endif
 }
 #endif
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+#ifdef WITH_MQTT_OBSERVER
+  mqttObserver.stageRaw(snr, rssi, raw, len);
+#endif
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
@@ -973,6 +981,15 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 }
 
 void MyMesh::begin() {
+#if defined(WITH_MQTT_OBSERVER) && defined(BOARD_HAS_PSRAM)
+  if (offline_queue == fallback_queue) {
+    auto* frames = static_cast<Frame*>(ps_calloc(OFFLINE_QUEUE_SIZE, sizeof(Frame)));
+    if (frames) {
+      offline_queue = frames;
+      offline_queue_capacity = OFFLINE_QUEUE_SIZE;
+    }
+  }
+#endif
   BaseChatMesh::begin();
 
   if (!_store->loadMainIdentity(self_id)) {
@@ -1039,6 +1056,17 @@ void MyMesh::begin() {
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
 
   loadNetworkPreferences(_prefs);
+#ifdef WITH_MQTT_OBSERVER
+  mqttObserver.begin(_store->getPrimaryFS(), &self_id, _prefs.node_name, board.getManufacturerName(),
+                     FIRMWARE_VERSION, _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+  mqttObserver.setStatusStatsFn([](void* ctx, MQTTObserverFormat::StatusStats& s) {
+    auto* mesh = static_cast<MyMesh*>(ctx);
+    s.battery_mv = board.getBattMilliVolts();
+    s.uptime_secs = millis() / 1000;
+    s.noise_floor = mesh->_radio->getNoiseFloor();
+    s.can_relay = mesh->_prefs.isRepeatEn();
+  }, this);
+#endif
   board.attachDynamicPrefs(_prefs.getCustom());
 
   MESH_DEBUG_PRINTLN("RX Boosted Gain Mode: %s",
@@ -2189,6 +2217,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
 #if MESH_WEB
   if (allowPassword && handleAdminPassword(*this, command, reply)) return true;
 #endif
+#ifdef WITH_MQTT_OBSERVER
+  if (allowPassword && (!strncmp(command, "get mqtt", 8) || !strncmp(command, "set mqtt", 8) ||
+                        !strcmp(command, "mqtt recover")) && mqttObserver.handleCommand(command, reply)) return true;
+#endif
   if (_prefs.getRadioPrefs()->handleCommand(command, sender_timestamp, reply)) {  // is radio CLI command?
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
     return true;
@@ -2701,6 +2733,14 @@ void MyMesh::checkSerialInterface() {
 }
 
 void MyMesh::loop() {
+#ifdef WITH_MQTT_OBSERVER
+  mqttObserver.setRadio(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+  mqttObserver.loop();
+  if (_prefs.wifi.enabled && mqttObserver.needsAwake()) {
+    if (stationIdle().asleep()) stationIdle().wake(millis());
+    else stationIdle().activity(millis());
+  }
+#endif
   BaseChatMesh::loop();
 
   if (_cli_rescue) {

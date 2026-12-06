@@ -50,6 +50,12 @@ const char* mqttObserverStateName(MQTTObserverSlotState state) {
   }
 }
 
+#ifdef ETHERNET_USE_ARDUINO_ETH
+static constexpr const char* kUplink = "eth";
+#else
+static constexpr const char* kUplink = "wifi";
+#endif
+
 void mqttObserverCliStatus(const MQTTObserverConfig& config,
                             const MQTTObserverCliFacts& facts, char* reply, size_t capacity) {
   if (!reply || capacity == 0) return;
@@ -62,8 +68,8 @@ void mqttObserverCliStatus(const MQTTObserverConfig& config,
   for (size_t i = 0; i < MQTT_OBSERVER_MAX_BROKERS; i++)
     if (config.brokers[i].enabled) configured++;
   snprintf(reply, capacity,
-      "mqtt wifi:%s time:%s slots:%u/%u rx:%lu pub:%lu drop:%lu q:%u/%u heap:%u/%u",
-      facts.wifi_up ? "up" : "down", facts.clock_valid ? "ok" : "wait",
+      "mqtt %s:%s time:%s slots:%u/%u rx:%lu pub:%lu drop:%lu q:%u/%u heap:%u/%u",
+      kUplink, facts.wifi_up ? "up" : "down", facts.clock_valid ? "ok" : "wait",
       static_cast<unsigned>(connected),
       static_cast<unsigned>(configured),
       static_cast<unsigned long>(facts.received),
@@ -172,6 +178,17 @@ bool handleSetCommand(MQTTObserverConfig& config, const char* command, char* rep
   }
 #define MQTT_PROP_IS(name) (has_slot && property_len == sizeof(name) - 1 && strncmp(property, name, sizeof(name) - 1) == 0)
 
+  if (MQTT_PROP_IS("qos")) {
+    if (!value || (strcmp(value, "auto") && strcmp(value, "0"))) {
+      snprintf(reply, CLI_REPLY_MAX, "Err - expected auto or 0");
+      return true;
+    }
+    const bool zero = !strcmp(value, "0");
+    *changed = config.brokers[slot].qos_zero != zero;
+    config.brokers[slot].qos_zero = zero;
+    snprintf(reply, CLI_REPLY_MAX, "OK - MQTT%u QoS saved", unsigned(slot + 1));
+    return true;
+  }
   if (MQTT_PROP_IS("enabled")) {
     uint8_t enabled;
     if (!value) value = "";
@@ -371,7 +388,9 @@ bool handleGetCommand(const MQTTObserverConfig& config, const char* origin_sourc
   if (MQTT_GET_IS("server")) {
     MQTTObserverConfigCodec::hostLabel(broker.server, value, sizeof(value));
     result = value[0] ? value : "not configured";
-  } else if (MQTT_GET_IS("port")) {
+  } else if (MQTT_GET_IS("uri")) result = broker.server;
+  else if (MQTT_GET_IS("qos")) result = broker.qos_zero ? "0" : "auto";
+  else if (MQTT_GET_IS("port")) {
     snprintf(value, sizeof(value), "%u", static_cast<unsigned>(MQTTObserverConfigCodec::configuredPort(broker)));
     result = value;
   } else if (MQTT_GET_IS("audience")) result = broker.audience[0] ? broker.audience : "not configured";
@@ -422,9 +441,9 @@ bool handleGetCommand(const MQTTObserverConfig& config, const char* origin_sourc
     return true;
   }
   if (MQTT_GET_IS("status")) {
-    snprintf(reply, CLI_REPLY_MAX, "mqtt%u %s wifi:%s q:%u",
+    snprintf(reply, CLI_REPLY_MAX, "mqtt%u %s %s:%s q:%u",
              static_cast<unsigned>(slot + 1), mqttObserverStateName(facts.slot_state[slot]),
-             facts.wifi_up ? "up" : "down", static_cast<unsigned>(facts.queue_size));
+             kUplink, facts.wifi_up ? "up" : "down", static_cast<unsigned>(facts.queue_size));
     return true;
   }
 #undef MQTT_GET_IS

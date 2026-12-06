@@ -13,7 +13,7 @@ const char* wifiSettings(JsonObjectConst in, JsonDocument& out) {
     return "Use a 1–32 byte SSID and an empty or 8–63 byte password";
 
   const StationValues previous = wifi;
-#ifndef WITH_MQTT_OBSERVER
+#ifndef MQTT_OBSERVER_MANAGES_WIFI
   String effective = wifi.network();
 #ifdef WEB_WIFI_STATION
   if (!effective.length()) effective = WiFi.SSID();
@@ -43,7 +43,7 @@ const char* wifiSettings(JsonObjectConst in, JsonDocument& out) {
     }
     stationIdle().activity(millis());
   }
-#ifdef WITH_MQTT_OBSERVER
+#ifdef MQTT_OBSERVER_MANAGES_WIFI
   char network[33];
   the_mesh.observer().webNetwork(network, ssid.c_str(), password.c_str());
   out["ssid"] = String(network);

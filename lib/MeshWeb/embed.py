@@ -33,6 +33,10 @@ html = html.replace(logo_src, f'src="{logo_path}"'.encode())
 sources = match_src_files(env.subst("$PROJECT_SRC_DIR"), env.GetProjectOption("build_src_filter"), ["cpp"])
 social = any(Path(path).as_posix() in ("../examples/companion_radio/main.cpp",
                                         "../examples/simple_room_server/main.cpp") for path in sources)
+observer = "WITH_MQTT_OBSERVER" in env.Flatten(env.get("CPPDEFINES", []))
+for marker, asset in [(b"<!-- observer-settings -->", "observer-settings.html"),
+                      (b"/* observer-script */", "observer-settings.js")]:
+    html = html.replace(marker, (source.parent / asset).read_bytes() if observer else b"")
 assets = ["sha512crypt.js"]
 if social:
     assets += ["chat.js", "contact-card.js", "contacts-map.js"]
@@ -50,7 +54,8 @@ if not cert.exists() or cert.read_text() != template:
     cert.write_text(template)
 header = folder / "ConsolePage.h"
 target = folder / "ConsoleTarget.h"
-target_text = f'#define MESH_WEB_TARGET "{env.subst("$PIOENV")}"\n'
+ota_target = env.GetProjectOption("custom_ota_target", env.subst("$PIOENV"))
+target_text = f'#define MESH_WEB_TARGET "{ota_target}"\n'
 if not target.exists() or target.read_text() != target_text:
     target.write_text(target_text)
 tls_marker = b"<!-- tls-settings -->"

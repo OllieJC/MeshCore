@@ -4,6 +4,9 @@
 #include <helpers/WebConsoleConfig.h>
 
 #include <Arduino.h>
+#if MESH_WEB
+#include <ArduinoJson.h>
+#endif
 #include <Identity.h>
 #include <Packet.h>
 #include <helpers/IdentityStore.h>
@@ -148,6 +151,7 @@ class MQTTObserver {
   void enqueueEvent(const Event& event);
   void markDirty();
   bool saveConfig();
+  bool persistConfig();
   static bool writeRecord(File& file, void* context);
   static bool validateRecord(File& file, void* context);
   bool readRecord(File& file, MQTTObserverConfig& config);
@@ -157,11 +161,12 @@ class MQTTObserver {
 public:
   MQTTObserver();
 #if MESH_WEB
+  const char* webSettings(JsonArrayConst commands, JsonDocument& out);
   void webNetwork(char (&network)[33], const char* ssid, const char* password);
 #endif
 
   void begin(FILESYSTEM* fs, mesh::LocalIdentity* identity, const char* origin,
-             const char* model, const char* firmware, float freq, float bw, uint8_t sf, uint8_t cr, uint8_t wifiMode);
+             const char* model, const char* firmware, float freq, float bw, uint8_t sf, uint8_t cr, uint8_t wifiMode = StationValues::On);
   void setWifiMode(uint8_t mode) { _wifi_mode.store(mode); }
   void setStatusStatsFn(StatusStatsFn fn, void* context);
   void loop();
@@ -176,7 +181,7 @@ public:
   void stageRaw(float snr, float rssi, const uint8_t raw[], int len);
   void capture(mesh::Packet* packet, float score);
   void captureTx(mesh::Packet* packet);
-  bool handleCommand(char* command, char* reply);
+  bool handleCommand(const char* command, char* reply);
 };
 
 #endif  // WITH_MQTT_OBSERVER

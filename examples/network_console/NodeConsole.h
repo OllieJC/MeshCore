@@ -116,6 +116,12 @@ const char* api(const char* path, JsonObjectConst in, JsonDocument& out) {
 #if LOG_ALWAYS && defined(WEB_REPEATER)
   if (!strcmp(path, "/api/logs")) return packetLogApi(in, out);
 #endif
+#ifdef WITH_MQTT_OBSERVER
+  if (!strcmp(path, "/api/observer")) {
+    if (in.containsKey("commands") && !in["commands"].is<JsonArrayConst>()) return "Invalid observer settings";
+    return the_mesh.observer().webSettings(in["commands"].as<JsonArrayConst>(), out);
+  }
+#endif
   if (!strcmp(path, "/api/advert")) {
     const char* mode = in["mode"] | "";
     bool flood = !strcmp(mode, "flood");

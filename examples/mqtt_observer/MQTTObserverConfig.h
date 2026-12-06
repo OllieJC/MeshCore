@@ -23,6 +23,7 @@ static_assert(MQTT_OBSERVER_QUEUE_CAPACITY > 0, "MQTT observer queue must have c
 
 struct MQTTObserverBrokerConfig {
   uint8_t enabled;
+  bool qos_zero;  // All publications on this slot use QoS 0, including status.
   uint16_t port;
   char server[129];
   char username[65];
@@ -52,7 +53,7 @@ struct MQTTObserverConfig {
 
 namespace MQTTObserverConfigCodec {
 
-static const uint8_t kVersion = 5;
+static const uint8_t kVersion = 6;
 static const size_t kCommonPayloadSize = 7 + 33 + 65 + 4 + 33 + 65;
 static const size_t kBrokerPayloadSize = 1 + 2 + 129 + 65 + 65 + 65 + 129 + 65 + 65 + 65;
 static const size_t kPayloadSize = kCommonPayloadSize +
@@ -267,7 +268,7 @@ inline size_t encode(const MQTTObserverConfig& config, uint8_t* out, size_t capa
 #undef MQTT_OBSERVER_COPY_GLOBAL
   for (size_t i = 0; i < MQTT_OBSERVER_CONFIG_BROKER_CAPACITY; i++) {
     const MQTTObserverBrokerConfig& broker = config.brokers[i];
-    out[pos++] = broker.enabled;
+    out[pos++] = broker.enabled | (broker.qos_zero ? 2 : 0);
     out[pos++] = broker.port & 0xff;
     out[pos++] = broker.port >> 8;
 #define MQTT_OBSERVER_COPY_BROKER(field) \
@@ -308,7 +309,10 @@ inline bool decode(const uint8_t* data, size_t len, MQTTObserverConfig& config) 
 #undef MQTT_OBSERVER_READ_GLOBAL
   for (size_t i = 0; i < MQTT_OBSERVER_CONFIG_BROKER_CAPACITY; i++) {
     MQTTObserverBrokerConfig& broker = config.brokers[i];
-    broker.enabled = data[pos++];
+    const uint8_t flags = data[pos++];
+    if (flags > 3) return false;
+    broker.enabled = flags & 1;
+    broker.qos_zero = (flags & 2) != 0;
     broker.port = static_cast<uint16_t>(data[pos]) |
                   (static_cast<uint16_t>(data[pos + 1]) << 8);
     pos += 2;
