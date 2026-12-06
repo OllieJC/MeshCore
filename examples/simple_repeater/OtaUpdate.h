@@ -1,6 +1,6 @@
-// OtaUpdate.h — LoRa OTA (over-the-air firmware update) for the ESP32
-// simple_repeater firmware. Personal fork feature; all fork-owned code lives
-// in this file pair plus minimal hook lines in MyMesh.{h,cpp} and the `ota`
+// OtaUpdate.h — LoRa OTA (over-the-air firmware update) for the ESP32 and
+// nRF52 simple_repeater firmware. Personal fork feature; all fork-owned code
+// lives in this file pair plus minimal hook lines in MyMesh.{h,cpp} and the `ota`
 // CLI branch in handleCommand().
 //
 // The repeater is dumb; the phone app is smart. The app picks the target,
@@ -154,6 +154,21 @@
 // the boot partition back to the previous slot and reboots. The marker is
 // deleted on rollback too, so the old image never re-triggers a flip.
 //
+// nRF52 builds come in two tracks with identical wire semantics. Dual slot
+// builds (boards without external flash, stripped to fit) stage into Slot B
+// (0x8B000) and apply by appending a swap job to the status page at 0x28000
+// and resetting. Stage0 at the SoftDevice end swaps Slot A (0x29000, running)
+// and Slot B page by page through a spare backup page, journals each page,
+// and jumps to Slot A. QSPI
+// builds (boards with external flash, full builds) keep the single internal
+// slot one page after Stage0 at the SoftDevice end, stage the new image in QSPI, and apply through
+// the status page at 0xEC000. Stage0 backs up the running image to the QSPI
+// backup area and copies the staged image inward. A fresh image gets 3 trial
+// boots without a confirm before the loader restores the backup or swaps back.
+// The app confirms by writing a confirm record after the health probe passes
+// and the running SHA matches the job. The wire format below is identical on
+// every platform; only the slot backend differs.
+//
 // CLI: "ota ..." commands, handled by otaCLI() (see OtaUpdate.cpp). `ota
 // status` is the app's progress feed; the line format is frozen:
 //
@@ -164,7 +179,8 @@
 // - size/off are the staged contract's size and the write offset
 // - err is one of the OTA_ERR_* codes (0 = OK); state=error sticks until
 //   `ota abort`, `ota stage` or a new OP_START
-// - state=unsupported on builds with no second app slot and on non-ESP32
+// - state=unsupported on builds with no second app slot (all non ESP32 and
+//   non OTA enabled nRF52 builds)
 
 #ifndef _OTA_UPDATE_H
 #define _OTA_UPDATE_H

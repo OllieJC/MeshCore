@@ -26,6 +26,20 @@
   corrections when the clock is ahead. The Olimex repeater schedules server
   replies after 150 ms and caps flood and direct forwarding delays at 200 ms
   and 100 ms respectively.
+- **nRF52 OTA has a one-command seed installer.** Releases ship a
+  `-seed.zip` serial DFU seed. `scripts/nrf52_seed_install.py` enters serial
+  DFU with the 1200-baud touch, writes Stage0 plus the app, and needs no BOOT
+  button. Later updates are LoRa only. See [OTA.md](./OTA.md).
+- **Radio2 deferred apply is bounded.** `radio2 off` used to wait for the outbound queue to drain before retuning to the primary preset. A reply the companion never acknowledged could keep that queue busy forever, leaving the node stuck on the secondary preset and unresponsive until a power cycle. The change now applies about ten seconds after the command even if a packet is still queued. See [RADIO2.md](./RADIO2.md).
+- **Online OTA follows redirects and tolerates long headers.** GitHub release downloads redirect to `objects.githubusercontent.com` and send a large `Content-Security-Policy` header. The fetch now follows the redirect and no longer overflows its line buffer on a long header.
+- **Release artifacts keep the `v` prefix.** The local release build and `build.sh` now produce `<env>-v<version>.<ext>` names that match the firmware's download URL. Existing dev.12 and dev.13 assets were renamed in place so published URLs work again.
+- **RXPS catch-up from EasySkyMesh.** The noise-floor estimate now skips the
+  first 20 ms after every continuous-RX start, so an unsettled RSSI reading
+  cannot drag it to the clamp. On SX1262, a preamble with no packet behind it
+  now ends the receive window quickly instead of holding full receive current
+  until the post-preamble timer expires, and levels 1-9 round the RX window
+  down instead of up. Level 10 and raw periods are unchanged, and the off path
+  is untouched.
 - **Online OTA for repeater observer builds.** `ota fetch ver <version>`,
   `ota fetch sha <digest>` and `ota fetch start` download a release over HTTPS,
   stage it with the existing SHA-256 gate, and `ota apply` reboots into it with
@@ -51,5 +65,22 @@
   strings and asset names. `scripts/rename-ota-tags.py`,
   `scripts/rename-ota-assets.py` and `scripts/rename-ota-release-titles.py`
   performed the one-time migration with dry-run reports.
+- **Advert rate limiter rebuilt as a time-bucketed Bloom filter.** It keeps the
+  same ~4 KiB of RAM, remembers admitted origins without early eviction, and
+  hashes the full 32-byte public key. With origins spread across the window,
+  the estimated false-positive rate is roughly 1 in 500 at 1,600 origins.
+  Windows are never shorter than configured (48 h means 48 h 04 m to
+  54 h 56 m). `cache N` reports live admissions even after an idle period and
+  is no longer capped at 512, so the `cache` field in the status and
+  `filter ratelimit` replies drops the old `/512` suffix. Changing the
+  rate-limit window clears the advert history.
 - **Docs:** new `ONLINE_OTA.md`, a README paragraph that describes the fork as
   more than a packet filter, fleet recipes and updated user guides.
+- **Battery gate:** suspending and resuming now each require three consecutive
+  qualifying readings, about 60 seconds from the first qualifying reading to
+  confirmation. Suspend latency rises from about 30 seconds to 60 seconds;
+  resume goes from one reading to three.
+- **RXPS no longer probes a sleeping radio to estimate airtime.** A failed
+  RadioLib modem query could leave the duty-cycled receiver silent and stall
+  queued transmissions. SX1262 and LR1110 now calculate airtime from the
+  configured LoRa settings while RXPS is armed.

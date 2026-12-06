@@ -3,10 +3,8 @@
 #include <Mesh.h>
 
 #include "MyMesh.h"
-
-#ifdef DISPLAY_CLASS
-  #include "UITask.h"
-  static UITask ui_task(board, display);
+#if defined(NRF52_OTA) || defined(NRF52_OTA_QSPI)
+#include "NrfOtaLayout.h"
 #endif
 
 #define ETHERNET_CLI_BANNER "MeshCore Repeater CLI"
@@ -66,6 +64,11 @@ void setup() {
   // identity store below mounts again (a second begin() is a no-op).
   SPIFFS.begin(true);
   the_mesh.otaEarlyBootCheck(&SPIFFS, &board);
+#elif defined(NRF52_OTA) || defined(NRF52_OTA_QSPI)
+  // Same verdict before radio_init for the swap loader: the marker lives in
+  // InternalFS, which the store below mounts again as a no-op.
+  InternalFS.begin();
+  the_mesh.otaEarlyBootCheck(&InternalFS, &board);
 #endif
 
   if (!radio_init()) {
@@ -116,7 +119,7 @@ void setup() {
   the_mesh.begin(fs);
 
 #ifdef DISPLAY_CLASS
-  ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION);
+  ui_task.begin(the_mesh.getNodePrefs(), FIRMWARE_BUILD_DATE, FIRMWARE_VERSION, "< Repeater >");
 #endif
 
 #ifdef ETHERNET_ENABLED
@@ -132,6 +135,12 @@ void setup() {
 }
 
 void loop() {
+#if defined(NRF52_OTA) || defined(NRF52_OTA_QSPI)
+  // Stage0 starts the watchdog for a job or trial boot; it stays running after
+  // the jump and survives a soft reset. A cold boot with no OTA work has none,
+  // so this is a no-op there.
+  nrf_ota::wdtFeed();
+#endif
 #if MESH_WEB
   serveMeshWeb(nodeweb::credentials, nodeweb::api, nodeweb::firmware());
 #endif

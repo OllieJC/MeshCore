@@ -38,6 +38,11 @@ public:
     ((CustomLR1110 *)_radio)->setMaxPayloadMillis(pm.payloadMillis);
   }
 
+  bool lastRxHadCRC() override {
+    bool crc = true;
+    ((CustomLR1110 *)_radio)->getLoRaRxHeaderInfo(NULL, &crc);
+    return crc;
+  }
   bool isReceivingPacket() override {
     // PowerSaving variant
     // While duty-cycling, BUSY marks the sleep phase: probing IRQ status over
@@ -58,7 +63,8 @@ public:
   }
 
   uint32_t getEstAirtimeFor(int len_bytes) override {
-    auto airtime = RadioLibWrapper::getEstAirtimeFor(len_bytes);
+    auto* radio = static_cast<CustomLR1110*>(_radio);
+    auto airtime = rxPowerSavingAirtimeMillis(*radio, len_bytes, _rx_ps_armed);
     return airtime < 200 ? 200 : airtime;   // at least 200 millis
   }
 
@@ -102,6 +108,7 @@ public:
 
   uint8_t getSpreadingFactor() const override { return ((CustomLR1110 *)_radio)->getSpreadingFactor(); }
   
+  bool supportsRxBoostedGain() const override { return true; }
   bool setRxBoostedGainMode(bool en) override {
     // PowerSaving variant
     prepareForRadioConfig();

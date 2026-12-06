@@ -107,11 +107,11 @@ should not need to explore beyond them before making a change.
   decoupling from the filter, credit to NebraskaMesh/MeshCore-Ham, and the
   operator's responsibility for power levels and identification. First stop for
   any ham-mode question.
-- LoRa OTA: over-the-air firmware update for repeaters, branch `lora-ota`, not
-  merged into `repeater-filter` yet. The user manual, Android/Linux app and
-  hardware bench live in `MeshCoreRepeaterManager`; `OtaUpdate.h` is the
-  authoritative wire spec. The frozen contract is in *Compatibility & frozen
-  contracts*.
+- LoRa OTA: over-the-air firmware update for repeaters (`OtaUpdate.*`,
+  `NrfOtaLayout.h`, `QspiStaging.h`, `boards/nrf_ota_stage0/`). The user
+  manual, Android/Linux app and hardware bench live in
+  `MeshCoreRepeaterManager`; `OtaUpdate.h` is the authoritative wire spec. The
+  frozen contract is in *Compatibility & frozen contracts*.
 - `ONLINE_OTA.md`: online OTA over WiFi for repeater observer builds: the
   `ota fetch ver`/`ota fetch sha`/`ota fetch start` commands, `ota net`
   progress, the frozen `ota status` line, digest syntax, errors and limits,
@@ -139,8 +139,8 @@ documentation, not optional docs.
 - `CliScript.h/.cpp`: `!id` parse, the `!tags`/`!ack`/`!at` directive block,
   inline `!delay` with resumable run, the two-slot pending queue, the seen-key
   hash ring, and the run callback MyMesh drives.
-- `AdvertRateLimiter.h/.cpp`: per-origin advert repeat window: cache, counters,
-  check/commit split.
+- `AdvertRateLimiter.h/.cpp`: per-origin advert repeat window: time-bucketed
+  Bloom filter, live admission counters, full-key hash, check/commit split.
 - `PersistUtil.h`: lazy dirty-save pattern, per-platform file opens, shared
   staged-save transaction, CRC-16 and config-integrity helpers.
 - `PacketFilterConfig.h` and `FleetConfig.h`: capacity tunables (`FILTER_*`,
@@ -170,16 +170,21 @@ documentation, not optional docs.
   `/ham_cfg` record (magic `HAMC`, CRC-16). Uses `CliUtil.h` and
   `PersistUtil.h`; the one upstream hook is `Dispatcher::onBeforeTransmit()`.
   Fully decoupled from the filter.
-- `OtaUpdate.h/.cpp`: LoRa OTA engine: the `ota` CLI (`stage`, `status`, `apply`,
-  `abort`, `rollback`), the `/ota_pend` boot-health marker and attempt counter,
-  the boot-time verdict (`earlyBootCheck`) that rolls back a freshly applied
-  image after bad boots, ESP32 partition glue (`Esp32SlotIo`), and the
-  all-state `OP_INFO` handshake. Ops ride inside admin REQ/RESPONSE datagrams
-  (`REQ_TYPE_OTA`, dispatched by `handleRequest`); the boot-health probe is the
-  one zero-hop RAW_CUSTOM `OP_NOP`. Also exposes the local staging API
-  (`beginLocalStage`/`appendLocalStage`/`finishLocalStage`/`cancelLocalStage`)
+- `OtaUpdate.h/.cpp`, `QspiStaging.h`: LoRa OTA engine: the `ota` CLI (`stage`,
+  `status`, `apply`, `abort`, `rollback`), the `/ota_pend` boot-health marker
+  and attempt counter, the boot-time verdict (`earlyBootCheck`) that rolls back
+  a freshly applied image after bad boots, ESP32 partition glue (`Esp32SlotIo`),
+  and the all-state `OP_INFO` handshake. Ops ride inside admin REQ/RESPONSE
+  datagrams (`REQ_TYPE_OTA`, dispatched by `handleRequest`); the boot-health
+  probe is the one zero-hop RAW_CUSTOM `OP_NOP`. Also exposes the local staging
+  API (`beginLocalStage`/`appendLocalStage`/`finishLocalStage`/`cancelLocalStage`)
   used by the online download and the appended `0x40` feature bit. Frozen
-  replies and report layouts are unchanged.
+  replies and report layouts are unchanged. `QspiStaging.h` holds the pure QSPI
+  staging arithmetic (word alignment, lazy page erase, unflushed tail),
+  host-tested separately from the `QspiSlotIo` nrfx adapter.
+  `boards/nrf_ota_stage0/` starts a 60 s hardware watchdog for a copy job and
+  the trial boot that follows, fed by the app's `loop()`; a boot with no OTA
+  work has none.
 - `OnlineOtaPolicy.h`: pure, Arduino-free version normalization, SHA-256 token
   parsing and release URL construction. The release tag prefix macro is here.
 - `OnlineOtaCore.h/.cpp`: RAM-only async download state machine (wifi, clock,
@@ -209,10 +214,12 @@ documentation, not optional docs.
 - `radiolib/RXPowerSaving.h/.cpp`: duty-cycle policy: level ladders per preamble
   profile, datasheet timer guard, period calculation, config normalization and
   arm-retry state. Ported from EasySkyMesh (`IoTThinks/MeshCore`), the
-  `PowerSaving-v18` branch, plus the SX1262 post-preamble-timer fix from
-  `Dev-PS18` (PR by Dom4n) ported unchanged; see `SX1262RxPowerSaving.h`. The
-  LR1110 arm path carries this fork's LF-clock fix (BUSY release must not wait
-  on a 32 kHz Xtal that never starts on the T1000-E).
+  `PowerSaving-v18` branch: the SX1262 post-preamble-timer fix from `Dev-PS18`
+  (PR by Dom4n), plus that branch's later noise-floor settle and SX1262 symbol
+  timeout / level rounding fixes, all ported unchanged with their tests; see
+  `SX1262RxPowerSaving.h`. The LR1110 arm path carries this fork's LF-clock fix
+  (BUSY release must not wait on a 32 kHz Xtal that never starts on the
+  T1000-E).
 - `radiolib/SX1262RxPowerSaving.h`: SX1262-only effective RX-period computation
   at arm time (Dom4n's measured post-preamble timer model; `R` chosen so the
   timer covers a P32 sender's header).
@@ -264,18 +271,19 @@ CLI report), `test/test_radio2/` (profile metadata, outbound peek, policy
 matrix, timing bounds, scheduler states, deferred apply, persistence, CLI) and
 `test/test_mqtt_observer/` (config/record framing, URI/topic builders, CLI and
 slot parsing, JWT renewal, connect gates, queue/retry, liveness probe, JSON
-schema), `test/test_online_ota/` (version and digest parsing, URL construction,
-every core phase and error with a fake network, CLI replies and local staging).
+schema), `test/test_ota/` (session state machine, frozen status line, hash
+reports, local staging, QSPI staging arithmetic), `test/test_online_ota/`
+(version and digest parsing, URL construction, every core phase and error with
+a fake network, CLI replies and local staging).
 Test-only shims: `NativeShim.h`, `NativeTestStubs.cpp`, `RegionMapStub.cpp`,
 `FilterTestHelpers.h`, `CliReplyHelper.h`.
 
 ## Current state & next milestone
 
 The integration branch is `repeater-filter` (dev); `repeater-filter-stable` is
-the stable channel. LoRa OTA is carried on `lora-ota` and is not merged into
-`repeater-filter` yet; `OtaUpdate.h` is the authoritative spec and the app side
-lives in `MeshCoreRepeaterManager`. Current build and release state lives in
-`RELEASE_NOTES.md` and the workflows; do not duplicate it here.
+the stable channel. `OtaUpdate.h` is the authoritative spec for LoRa OTA and
+the app side lives in `MeshCoreRepeaterManager`. Current build and release
+state lives in `RELEASE_NOTES.md` and the workflows; do not duplicate it here.
 
 Some repeater targets fail on the upstream tree too and are deliberately left
 failing. They are upstream's to fix; do not patch them as part of a fork fix and
@@ -512,6 +520,8 @@ Fork-owned files (free to edit):
 - `examples/simple_repeater/MeshClockSync.h/.cpp`, `MeshClockSyncConfig.h`,
   `BuildEpoch.h`
 - `examples/simple_repeater/Radio2.h/.cpp`, `Radio2Config.h`
+- `examples/simple_repeater/OtaUpdate.h/.cpp`, `NrfOtaLayout.h`,
+  `QspiStaging.h`, `boards/nrf_ota_stage0/`, `ota_targets.ini`
 - `examples/simple_repeater/OnlineOtaPolicy.h`, `OnlineOtaCore.h/.cpp`,
   `OnlineOtaNet.h/.cpp`
 - `src/helpers/PowerProfile.h/.cpp`,
@@ -520,12 +530,12 @@ Fork-owned files (free to edit):
   `src/helpers/radiolib/RadioProfileControl.h`
 - `test/test_packet_filter/`, `test/test_fleet/`, `test/test_battery_gate/`,
   `test/test_mesh_clock/`, `test/test_rx_power_saving/`, `test/test_radio2/`,
-  `test/test_mqtt_observer/`, `test/test_online_ota/`
+  `test/test_mqtt_observer/`, `test/test_ota/`, `test/test_online_ota/`
 - `examples/mqtt_observer/`, `observer_targets.ini`
 - `FILTER.md`, `FLEET.md`, `BATTERY.md`, `MESHCLOCK.md`, `POWER.md`,
   `RADIO2.md`, `MQTT_OBSERVER.md`, `ONLINE_OTA.md`
 - `scripts/local-release-build.sh`, `scripts/rename-ota-assets.py`,
-  `scripts/tests/`
+  `scripts/nrf52_seed_install.py`, `scripts/qspi-pins.py`, `scripts/tests/`
 - `.github/workflows/filter-release.yml`, `sync-upstream.yml`,
   `.github/workflows/promote-stable.yml`
 - `.github/actions/open-conflict-issue/` (`setup-build-environment/` next to
@@ -536,7 +546,7 @@ handful of lines, not a fork interleaved into upstream code. Those files are
 `examples/simple_repeater/MyMesh.h/.cpp` (the hooks the features call),
 `build.sh` (observer commands and `build_observer_firmwares`), `platformio.ini`
 (the fork's native and sanitizer environments and the `observer_targets.ini`
-include), small patches in `examples/companion_radio/` and
+and `ota_targets.ini` includes), small patches in `examples/companion_radio/` and
 `test/mocks/SHA256.h`, plus `README.md`, which is the fork's own. Everything
 else is upstream; apply the change discipline even more strictly there and
 match the existing style (`.clang-format`: 2-space indent, `camelCase`
@@ -613,6 +623,9 @@ where an upstream sync is most likely to conflict. Resolutions are mechanical:
   log, prunes a failed target's build tree and retries the failed set once with
   two workers after the main pass, so runner-resource flakes do not leave
   assets missing; a deterministic failure simply fails again.
+- nRF52 Stage0 seeds go over serial DFU (`adafruit-nrfutil dfu serial
+  --singlebank`), not a UF2 drag. The Adafruit bootloader validates a stored
+  CRC that a UF2 write does not update; serial DFU refreshes it.
 - `RELEASE_NOTES.md` holds pending release notes and `filter-release.yml` uses
   it verbatim as the body of every dev release. A stable release collects the
   bodies of the dev releases since the previous stable one, so it needs no

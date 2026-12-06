@@ -3,8 +3,9 @@
 #include <stddef.h>
 
 // The staging slot engine's only view of flash, so the session machine is
-// host-testable. The ESP32 implementation wraps esp_ota_*; host tests inject
-// a RAM-backed fake.
+// host-testable. The ESP32 implementation wraps esp_ota_*; the nRF52
+// implementation stages into Slot B and swaps via the status page; host
+// tests inject a RAM-backed fake.
 class OtaSlotIo {
 public:
   virtual ~OtaSlotIo() {}
@@ -19,6 +20,30 @@ public:
   // Point the bootloader at the inactive slot (esp_ota_set_boot_partition()).
   // The engine calls this for apply (flip forward) and rollback (flip back).
   virtual bool setInactiveAsBoot() = 0;
+  // nRF52 swap direction. Defaults forward to setInactiveAsBoot for the ESP32
+  // flip; NrfSlotIo overrides both to append a swap job and reset. The staged
+  // direction carries the staged and running sizes and digests so the loader
+  // journal can prove what it swapped; the previous direction reads them from
+  // the journal instead.
+  virtual bool requestBootStaged(uint32_t new_size, const uint8_t new_sha[32],
+                                 uint32_t old_size, const uint8_t old_sha[32]) {
+    (void)new_size;
+    (void)new_sha;
+    (void)old_size;
+    (void)old_sha;
+    return setInactiveAsBoot();
+  }
+  virtual bool requestBootPrevious() { return setInactiveAsBoot(); }
+  // nRF52 trial handshake. Defaults are inert for ESP32, which tracks the
+  // verdict only through /ota_pend.
+  virtual bool confirmRunning() { return true; }
+  // Read the SHA the loader expects the running image to match, if the loader
+  // left an expectation. Returns false when no expectation is owed.
+  virtual bool expectedRunning(uint32_t* size, uint8_t sha[32]) {
+    (void)size;
+    (void)sha;
+    return false;
+  }
 };
 
 #ifdef ESP32

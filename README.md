@@ -27,8 +27,8 @@ by an authenticated admin. No rebuild, no physical access.
 
 Independently of the rules, flood-route adverts can be rate-limited per
 originating node: each node's advert is forwarded at most once per window
-(up to 30 days), taming advert storms on busy channels while every node
-stays discoverable.
+(up to 30 days), taming advert storms on busy channels while still relaying
+each node about once per window.
 
 → Full guide, including the complete predicate reference and CLI commands:
 **[FILTER.md](./FILTER.md)**
@@ -143,9 +143,11 @@ stages the image in the inactive A/B slot, verifies it before applying, and
 boots it only when you confirm. If the new image cannot start its radio, the
 repeater flips back on its own.
 
-Boards without a dual app partition and non-ESP32 builds report the feature
-unsupported. The `ota status`, `ota abort` and `ota rollback` CLI commands are
-for diagnostics.
+nRF52 repeaters are also supported through `*_repeater_ota` builds: external
+QSPI staging on boards with external flash, and a stripped dual slot on boards
+without it. Boards without a supported slot report the feature unsupported.
+The `ota status`, `ota abort` and `ota rollback` CLI commands are for
+diagnostics.
 
 → Full guide: **[OTA.md](./OTA.md)**
 

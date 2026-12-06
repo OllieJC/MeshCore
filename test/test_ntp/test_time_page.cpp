@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include "../../examples/companion_radio/ui-new/TimePage.h"
+#include <helpers/ui/companion-new/TimePage.h>
 
 ColorVal UIColor::primary_txt = 0;
 ColorVal UIColor::secondary_txt = 0;
@@ -97,6 +97,16 @@ TEST(TimePage, PositiveOffsetWrapsForwardAndOffersSync) {
   timepage::draw(display, newYear - 60, 2, true);
   EXPECT_EQ(display.lines, (std::vector<std::string>{
     "Time (UTC+2)", "01:59", std::to_string(nextYear) + "-01-01", "ntp sync: long press"}));
+}
+
+TEST(TimePage, FractionalOffsetSurvivesTheSnapshot) {
+  CountingClock clock;
+  timepage::Snapshot page;
+  page.open(clock, 5.75f, false);
+  TimeDisplay display;
+  timepage::draw(display, page.utc, page.offset, page.ntpEnabled);
+  EXPECT_EQ(display.lines.at(0), "Time (UTC+5.75)");
+  EXPECT_EQ(display.lines.at(1), "05:44");
 }
 
 TEST(TimePage, NegativeOffsetWrapsBackAndDisabledNtpHidesAction) {
