@@ -1,4 +1,7 @@
 #include "Mesh.h"
+#ifdef WITH_MQTT_OBSERVER
+#include <helpers/TxtDataHelpers.h>
+#endif
 //#include <Arduino.h>
 
 namespace mesh {
@@ -500,6 +503,12 @@ Packet* Mesh::createDatagram(uint8_t type, const Identity& dest, const uint8_t* 
   packet->header = (type << PH_TYPE_SHIFT);  // ROUTE_TYPE_* set later
 
   int len = 0;
+#ifdef WITH_MQTT_OBSERVER
+  if (type == PAYLOAD_TYPE_TXT_MSG && data_len >= 5) {
+    const uint8_t text_type = data[4] >> 2;
+    if (text_type == TXT_TYPE_PLAIN || text_type == TXT_TYPE_SIGNED_PLAIN) packet->setLocalChat(true);
+  }
+#endif
   len += dest.copyHashTo(&packet->payload[len]);  // dest hash
   len += self_id.copyHashTo(&packet->payload[len]);  // src hash
   len += Utils::encryptThenMAC(secret, &packet->payload[len], data, data_len);
@@ -546,6 +555,9 @@ Packet* Mesh::createGroupDatagram(uint8_t type, const GroupChannel& channel, con
     MESH_DEBUG_PRINTLN("%s Mesh::createGroupDatagram(): error, packet pool empty", getLogDateTime());
     return NULL;
   }
+#ifdef WITH_MQTT_OBSERVER
+  if (type == PAYLOAD_TYPE_GRP_TXT) packet->setLocalChat(true);
+#endif
   packet->header = (type << PH_TYPE_SHIFT);  // ROUTE_TYPE_* set later
 
   int len = 0;

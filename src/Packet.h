@@ -57,7 +57,14 @@ public:
   // Local-only routing metadata. Never written on air, never hashed.
   // bits 0-1: TX target profile (0 primary, 1 secondary)
   // bits 2-3: RX origin profile (0 primary, 1 secondary, 3 unknown/local)
+  // bit 4: this node composed the chat message (observer TX reporting)
   uint8_t radio_profiles = 0;
+  static constexpr uint8_t localChatBit = 1u << 4;
+  bool isLocalChat() const { return radio_profiles & localChatBit; }
+  void setLocalChat(bool local) {
+    if (local) radio_profiles |= localChatBit;
+    else radio_profiles &= ~localChatBit;
+  }
 
   uint8_t getTxProfile() const { return radio_profiles & 0x03; }
   void setTxProfile(uint8_t p) {

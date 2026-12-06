@@ -17,7 +17,7 @@ def console_page(header, observer):
 def check(page, header, plain_header, preset):
     console_page(plain_header, False)
     html = console_page(header, True)
-    values = {"mqtt1.enabled": "off", "mqtt1.port": "1883", "mqtt.interval": "5", "mqtt.raw": "on",
+    values = {"mqtt1.enabled": "off", "mqtt1.port": "1883", "mqtt.interval": "5", "mqtt.raw": "on", "mqtt.own": "off",
               "mqtt.status": "mqtt wifi:up", "mqtt1.status": "mqtt1 off", "mqtt1.diag": "err:none"}
     saves = []
     page.route("http://mesh.test/", lambda r: r.fulfill(content_type="text/html", body=html))
@@ -55,13 +55,16 @@ def check(page, header, plain_header, preset):
     upload.set_input_files(preset)
     expect(page.get_by_label("Broker address")).to_have_value("mqtts://meshrank.net")
     page.get_by_label("IATA code").fill("LCY")
+    own = page.get_by_label("Post own messages")
+    expect(own).to_have_value("off")
+    own.select_option("on")
     assert not saves
     save = page.get_by_role("button", name="Save observer settings")
     save.click()
     expect(save).to_be_enabled()
     expect(page.get_by_label("IATA code")).to_have_value("LCY")
     assert len(saves) == 1
-    assert {"set mqtt.iata LCY", "set mqtt1.enabled on", "set mqtt1.port 8883",
+    assert {"set mqtt.own on", "set mqtt.iata LCY", "set mqtt1.enabled on", "set mqtt1.port 8883",
             "set mqtt1.qos 0", "set mqtt.raw off", "set mqtt1.password ", "set mqtt1.token ",
             "set mqtt1.topic meshcore/{iata}/{device}/{type}"} <= set(saves[0])
     registered = preset.read_bytes().replace(b"meshcore/{IATA}/", b"meshrank/uplink/example-token/")

@@ -238,7 +238,7 @@ documentation, not optional docs.
 - `MQTTObserver.h/.cpp`: ESP32-only observer: Wi-Fi/NTP, up to two broker slots,
   Ed25519 JWT or user/pass auth, receive/TX capture hooks, bounded RAM event
   queue, heap-headroom connect gate, `mqtt*`/`wifi*` CLI.
-- `MQTTObserverConfig.h`: config model and codec (`/mqtt_prefs` payload v6, reads v5;
+- `MQTTObserverConfig.h`: config model and codec (`/mqtt_prefs` payload v7, reads v5 and v6;
   `MQTT_OBSERVER_MAX_BROKERS`, queue capacity).
 - `MQTTObserverRecord.h`: record framing (magic `MQO1`, CRC-16 over the
   payload) and header, version and checksum checks.

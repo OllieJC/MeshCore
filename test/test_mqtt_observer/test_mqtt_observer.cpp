@@ -62,6 +62,44 @@ TEST_F(ObserverCliTest, FixedQosAndOriginalBrokerUriRoundTrip) {
   EXPECT_STREQ(restored.brokers[0].server, "mqtts://meshrank.net");
 }
 
+TEST_F(ObserverCliTest, PostOwnMessagesIsOptInAndSurvivesReload) {
+  ASSERT_TRUE(run("get mqtt.own"));
+  EXPECT_EQ(said(), "off");
+  ASSERT_TRUE(run("set mqtt.own on"));
+  EXPECT_TRUE(changed);
+  ASSERT_TRUE(run("get mqtt.own"));
+  EXPECT_EQ(said(), "on");
+  ASSERT_TRUE(run("set mqtt.own invalid"));
+  EXPECT_FALSE(changed);
+  uint8_t record[MQTTObserverRecord::kRecordSize];
+  ASSERT_EQ(MQTTObserverRecord::encode(config, record, sizeof(record)), sizeof(record));
+  MQTTObserverConfig loaded;
+  ASSERT_TRUE(MQTTObserverRecord::decode(record, sizeof(record), loaded));
+  EXPECT_TRUE(loaded.own_messages);
+  EXPECT_EQ(loaded.tx_enabled, 2);
+  ASSERT_TRUE(run("set mqtt.own off"));
+  ASSERT_EQ(MQTTObserverRecord::encode(config, record, sizeof(record)), sizeof(record));
+  record[4] = 6;
+  uint16_t crc = crc16_ccitt(record, sizeof(record) - 2);
+  record[sizeof(record) - 2] = crc & 0xff;
+  record[sizeof(record) - 1] = crc >> 8;
+  ASSERT_TRUE(MQTTObserverRecord::decode(record, sizeof(record), loaded));
+  EXPECT_FALSE(loaded.own_messages);
+  EXPECT_EQ(loaded.tx_enabled, 2);
+}
+
+TEST(MQTTObserverCapture, OwnMessagesExtendTheSelectedTxMode) {
+  using MQTTObserverCapturePolicy::captureTx;
+  for (uint8_t mode : {0, 2}) {
+    EXPECT_TRUE(captureTx(mode, true, true, false));
+    EXPECT_FALSE(captureTx(mode, false, true, false));
+    EXPECT_FALSE(captureTx(mode, true, false, false));
+    EXPECT_EQ(captureTx(mode, false, false, true), mode == 2);
+  }
+  EXPECT_TRUE(captureTx(1, false, true, false));
+  EXPECT_TRUE(captureTx(1, true, false, false));
+}
+
 TEST_F(ObserverCliTest, SharedSettersAnswerAndStore) {
   EXPECT_TRUE(run("set mqtt.iata sea"));
   EXPECT_EQ(said(), "OK - MQTT setting saved");
@@ -336,7 +374,7 @@ TEST(MQTTObserverConfig, RoundTripsTwoBrokerSettings) {
   strcpy(config.brokers[1].username, "second-user");
 
   EXPECT_EQ(MQTT_OBSERVER_CONFIG_BROKER_CAPACITY, 2u);
-  EXPECT_EQ(MQTTObserverConfigCodec::kVersion, 6);
+  EXPECT_EQ(MQTTObserverConfigCodec::kVersion, 7);
   EXPECT_EQ(MQTTObserverConfigCodec::kPayloadSize, 1509u);
   EXPECT_EQ(MQTTObserverRecord::kRecordSize, 1518u);
   uint8_t payload[MQTTObserverConfigCodec::kPayloadSize];

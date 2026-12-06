@@ -255,6 +255,8 @@ set mqtt.tx off|on|advert # this node's own transmissions (see below)
 set mqtt.interval 1-60    # status publish interval, in minutes (default 5)
 ```
 
+**Post own messages** in Settings enables `set mqtt.own on`. It publishes the encrypted on-air packet for a locally composed direct or channel chat as soon as the radio reports a successful send. The observer marks it `direction: tx`. A forwarded message, CLI command or failed transmission does not qualify. The option defaults to off and works with `mqtt.tx off` or `advert`. Setting `mqtt.tx on` already includes every transmission. Use `get mqtt.own` to read the setting. `get mqtt.own.last` shows the last own-message hash accepted by the MQTT client since boot.
+
 `mqtt.tx` behaviour:
 
 - `advert` (default): publish only this node's own adverts, so the node appears

@@ -136,6 +136,7 @@ TEST(PacketProfile, WireFormatAndHashIgnoreProfile) {
   a.setRxProfile(1);
 
   mesh::Packet b = a;
+  a.setLocalChat(true);
   b.setTxProfile(0);
   b.setRxProfile(0);
 
@@ -147,7 +148,9 @@ TEST(PacketProfile, WireFormatAndHashIgnoreProfile) {
   uint8_t raw[64];
   uint8_t len = a.writeTo(raw);
   mesh::Packet c;
+  c.setLocalChat(true);
   ASSERT_TRUE(c.readFrom(raw, len));
+  EXPECT_FALSE(c.isLocalChat());
   EXPECT_EQ(c.getTxProfile(), RADIO_PROFILE_PRIMARY);
   EXPECT_EQ(c.getRxProfile(), RADIO_PROFILE_PRIMARY);
 }
@@ -329,6 +332,7 @@ TEST(PacketPool, FreeResetsProfileByte) {
   ASSERT_NE(p, nullptr);
   p->setTxProfile(RADIO_PROFILE_SECONDARY);
   p->setRxProfile(RADIO_PROFILE_SECONDARY);
+  p->setLocalChat(true);
   mgr.free(p);
 
   mesh::Packet* again = mgr.allocNew();

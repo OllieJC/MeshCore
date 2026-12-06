@@ -26,14 +26,14 @@ inline size_t encode(const MQTTObserverConfig& config, uint8_t* out, size_t capa
 
 inline bool decode(const uint8_t* data, size_t len, MQTTObserverConfig& config) {
   if (!data || len != kRecordSize || memcmp(data, kMagic, sizeof(kMagic)) != 0 ||
-      (data[4] != 5 && data[4] != MQTTObserverConfigCodec::kVersion) ||
+      (data[4] < 5 || data[4] > MQTTObserverConfigCodec::kVersion) ||
       data[5] != (MQTTObserverConfigCodec::kPayloadSize & 0xff) ||
       data[6] != (MQTTObserverConfigCodec::kPayloadSize >> 8)) return false;
   uint16_t stored_crc = static_cast<uint16_t>(data[kRecordSize - 2]) |
                         (static_cast<uint16_t>(data[kRecordSize - 1]) << 8);
   if (stored_crc != crc16_ccitt(data, kRecordSize - 2)) return false;
   return MQTTObserverConfigCodec::decode(data + kHeaderSize,
-                                          MQTTObserverConfigCodec::kPayloadSize, config);
+                                          MQTTObserverConfigCodec::kPayloadSize, config, data[4]);
 }
 
 }  // namespace MQTTObserverRecord

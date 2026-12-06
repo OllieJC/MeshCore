@@ -1,3 +1,4 @@
+- MQTT observers can post their own direct and channel messages after radio TX completion. Enable **Post own messages** in Settings or use `set mqtt.own on`.
 - Added MQTT observer builds for the ThinkNode M5 Wi-Fi/BLE companion and Olimex P4 Ethernet repeater. Observer-enabled web consoles can configure brokers, import the anonymous MeshRank TOML preset and show connection and publish status.
 - Network builds with `MESH_NTP=1` use the shared UDP client for validated time replies. The Olimex P4 uses it over Ethernet, and manual sync still wakes idle companion Wi-Fi.
 - Repeaters can save full packet bytes with `log level debug`. The Logging tab can change the level. Always-on capture blocks manual start and stop commands.

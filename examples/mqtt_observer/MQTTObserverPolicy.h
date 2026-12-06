@@ -67,6 +67,11 @@ inline bool keepStation(bool hold, bool have_credentials) {
 
 }  // namespace MQTTObserverOtaStationPolicy
 
+namespace MQTTObserverCapturePolicy {
+inline bool captureTx(uint8_t mode, bool post_own, bool local_chat, bool own_advert) {
+  return mode == 1 || (post_own && local_chat) || (mode == 2 && own_advert);
+}
+}
 namespace MQTTObserverConnectionPolicy {
 
 inline bool jwtNeedsRenewal(int64_t epoch, uint32_t expiry) {

@@ -344,21 +344,15 @@ void MQTTObserver::capture(mesh::Packet* packet, float score) {
 
 void MQTTObserver::captureTx(mesh::Packet* packet) {
   if (!packet) return;
-  uint8_t mode = 0;
-  bool should_capture = false;
+  const bool own_advert = _identity && packet->getPayloadType() == PAYLOAD_TYPE_ADVERT &&
+      packet->payload_len >= PUB_KEY_SIZE &&
+      memcmp(packet->payload, _identity->pub_key, PUB_KEY_SIZE) == 0;
   portENTER_CRITICAL(&_config_mux);
-  mode = _config.tx_enabled;
-  should_capture = mode != 0 && hasEnabledBrokerLocked();
+  const bool capture = MQTTObserverCapturePolicy::captureTx(_config.tx_enabled, _config.own_messages,
+                                                           packet->isLocalChat(), own_advert) &&
+                       hasEnabledBrokerLocked();
   portEXIT_CRITICAL(&_config_mux);
-  if (!should_capture) return;
-  if (mode == 2) {
-    // Own adverts only: the advert payload begins with the originator's public
-    // key, so a match identifies the frame this node sent.
-    bool self_advert = _identity && packet->getPayloadType() == PAYLOAD_TYPE_ADVERT &&
-        packet->payload_len >= PUB_KEY_SIZE &&
-        memcmp(packet->payload, _identity->pub_key, PUB_KEY_SIZE) == 0;
-    if (!self_advert) return;
-  }
+  if (!capture) return;
 
   Event event{};
   if (!stampEvent(event)) return;
@@ -1024,6 +1018,11 @@ bool MQTTObserver::publishEvent(const Event& event, const MQTTObserverConfig& co
         int msg_id = runtime.client->publish(topic, packet_qos, false, _json,
                                              written, false);
         if (msg_id >= 0) {
+          if (event.is_tx && event.packet.isLocalChat()) {
+            portENTER_CRITICAL(&_config_mux);
+            mesh::Utils::toHex(_last_own_tx, hash, sizeof(hash));
+            portEXIT_CRITICAL(&_config_mux);
+          }
           if (packet_qos) runtime.probe.noteProbe(msg_id, millis());
           _published.fetch_add(1, std::memory_order_relaxed);
           any_published = true;
@@ -1162,6 +1161,13 @@ void MQTTObserver::webNetwork(char (&network)[33], const char* ssid, const char*
 
 bool MQTTObserver::handleCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
+  if (!strcmp(command, "get mqtt.own.last")) {
+    portENTER_CRITICAL(&_config_mux);
+    strcpy(reply, _last_own_tx);
+    portEXIT_CRITICAL(&_config_mux);
+    if (!reply[0]) strcpy(reply, "none");
+    return true;
+  }
   if (strcmp(command, "mqtt recover") == 0) {
     // Diagnostic/manual recovery: rejoin the Wi-Fi station so both slots get
     // fresh TCP/TLS state without rebooting the repeater.

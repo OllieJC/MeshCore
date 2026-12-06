@@ -97,6 +97,7 @@ bool handleSetCommand(MQTTObserverConfig& config, const char* command, char* rep
   else if ((common_value = cliCommandValue(command, "set mqtt.status"))) common_property = "status";
   else if ((common_value = cliCommandValue(command, "set mqtt.packets"))) common_property = "packets";
   else if ((common_value = cliCommandValue(command, "set mqtt.raw"))) common_property = "raw";
+  else if ((common_value = cliCommandValue(command, "set mqtt.own"))) common_property = "own";
   else if ((common_value = cliCommandValue(command, "set mqtt.tx"))) common_property = "tx";
   else if ((common_value = cliCommandValue(command, "set mqtt.interval"))) common_property = "interval";
   if (common_property) {
@@ -158,6 +159,7 @@ bool handleSetCommand(MQTTObserverConfig& config, const char* command, char* rep
       uint8_t* field = strcmp(common_property, "rx") == 0 ? &config.rx_enabled :
                        strcmp(common_property, "status") == 0 ? &config.status_enabled :
                        strcmp(common_property, "packets") == 0 ? &config.packets_enabled :
+                       strcmp(common_property, "own") == 0 ? &config.own_messages :
                        &config.raw_enabled;
       *changed = *field != toggle;
       *field = toggle;
@@ -341,7 +343,7 @@ bool handleGetCommand(const MQTTObserverConfig& config, const char* origin_sourc
 
   enum CommonGet { COMMON_NONE, COMMON_IATA, COMMON_ORIGIN, COMMON_NTP, COMMON_RX,
                    COMMON_STATUS, COMMON_PACKETS, COMMON_RAW, COMMON_TX,
-                   COMMON_INTERVAL } common = COMMON_NONE;
+                   COMMON_INTERVAL, COMMON_OWN } common = COMMON_NONE;
   if (strcmp(command, "get mqtt.iata") == 0) common = COMMON_IATA;
   else if (strcmp(command, "get mqtt.origin") == 0) common = COMMON_ORIGIN;
   else if (strcmp(command, "get mqtt.ntp") == 0) common = COMMON_NTP;
@@ -349,6 +351,7 @@ bool handleGetCommand(const MQTTObserverConfig& config, const char* origin_sourc
   else if (strcmp(command, "get mqtt.status.enabled") == 0) common = COMMON_STATUS;
   else if (strcmp(command, "get mqtt.packets") == 0) common = COMMON_PACKETS;
   else if (strcmp(command, "get mqtt.raw") == 0) common = COMMON_RAW;
+  else if (strcmp(command, "get mqtt.own") == 0) common = COMMON_OWN;
   else if (strcmp(command, "get mqtt.tx") == 0) common = COMMON_TX;
   else if (strcmp(command, "get mqtt.interval") == 0) common = COMMON_INTERVAL;
   if (common != COMMON_NONE) {
@@ -368,6 +371,7 @@ bool handleGetCommand(const MQTTObserverConfig& config, const char* origin_sourc
       case COMMON_STATUS: snprintf(common_value, sizeof(common_value), "%s", config.status_enabled ? "on" : "off"); break;
       case COMMON_PACKETS: snprintf(common_value, sizeof(common_value), "%s", config.packets_enabled ? "on" : "off"); break;
       case COMMON_RAW: snprintf(common_value, sizeof(common_value), "%s", config.raw_enabled ? "on" : "off"); break;
+      case COMMON_OWN: snprintf(common_value, sizeof(common_value), "%s", config.own_messages ? "on" : "off"); break;
       case COMMON_TX: snprintf(common_value, sizeof(common_value), "%s",
                                config.tx_enabled == 2 ? "advert" : config.tx_enabled == 1 ? "on" : "off"); break;
       case COMMON_INTERVAL: snprintf(common_value, sizeof(common_value), "%u", static_cast<unsigned>(config.status_interval_minutes)); break;

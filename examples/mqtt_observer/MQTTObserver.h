@@ -122,6 +122,7 @@ class MQTTObserver {
   uint32_t _queue_disconnected_since;
   uint32_t _last_ntp_request;
   char _device_id[2 * PUB_KEY_SIZE + 1];
+  char _last_own_tx[2 * MAX_HASH_SIZE + 1] = {};
   char _json[2048];
   std::atomic<State> _state;
   LazySave _save_state;
