@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <RAK13800_W5100S.h>
+#include <helpers/CLIHelpers.h>
 #include <helpers/nrf52/EthernetMac.h>
 
 #define PIN_SPI1_MISO (29)
@@ -86,7 +87,9 @@ static void ethernet_start_task() {
 
 // Format ethernet status into reply buffer. Returns true if command was handled.
 static bool ethernet_handle_command(const char* command, char* reply) {
-  if (strcmp(command, "eth.status") == 0) {
+  // Leave other lines untouched, as they may be indented region definitions.
+  command = mesh::skipCLIWhitespace(command);
+  if (strncasecmp(command, "eth.status", 10) == 0 && !*mesh::skipCLIWhitespace(command + 10)) {
     if (!ethernet_running) {
       strcpy(reply, "ETH: not connected");
     } else {

@@ -207,7 +207,7 @@ private:
   }
 
   void checkCLIRescueCmd();
-  bool handleCommand(const char* text, uint32_t sender_timestamp, char* reply);
+  bool handleCommand(char* text, uint32_t sender_timestamp, char* reply);
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;
 

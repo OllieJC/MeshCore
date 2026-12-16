@@ -1,4 +1,5 @@
 #include "MyMesh.h"
+#include <helpers/CLIHelpers.h>
 
 #include <Arduino.h> // needed for PlatformIO
 #ifdef ENABLE_WIFI_INTERFACE
@@ -526,7 +527,9 @@ void MyMesh::onCLICommandRecv(const ContactInfo &from, mesh::Packet *pkt, uint32
                                const char *text, char* reply) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
   if (from.isRemoteCLIAllowed()) {
-    if (!handleCommand(text, sender_timestamp, reply)) {
+    char command[MAX_PACKET_PAYLOAD];
+    StrHelper::strncpy(command, text, sizeof(command));
+    if (!handleCommand(command, sender_timestamp, reply)) {
       strcat(reply, "Unknown command");   // reply may have cmd prefix from 'text'
     }
   } else {
@@ -2067,15 +2070,8 @@ void MyMesh::enterCLIRescue() {
   Serial.println("========= CLI Rescue =========");
 }
 
-bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
-  while (*command == ' ') command++; // skip leading spaces
-
-  if (strlen(command) > 4 && command[2] == '|') { // optional prefix (for companion radio CLI)
-    memcpy(reply, command, 3);                    // reflect the prefix back
-    reply += 3;
-    *reply = 0;
-    command += 3;
-  }
+bool MyMesh::handleCommand(char* command, uint32_t sender_timestamp, char* reply) {
+  command = mesh::normaliseCommand(command, &reply);
 
   if (_prefs.getRadioPrefs()->handleCommand(command, sender_timestamp, reply)) {  // is radio CLI command?
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
@@ -2167,49 +2163,48 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
 #ifdef ENABLE_WIFI_INTERFACE
-  const char* value;
-  if (StrHelper::matchCommand(command, "set wifi.ssid", &value)) {
-    StrHelper::strncpy(_prefs.wifi_ssid, value, sizeof(_prefs.wifi_ssid));
+  if (memcmp(command, "set wifi.ssid ", 14) == 0) {
+    StrHelper::strncpy(_prefs.wifi_ssid, &command[14], sizeof(_prefs.wifi_ssid));
     savePrefs();
     sprintf(reply, "> wifi.ssid is now %s (set wifi.pwd too, then reboot)", _prefs.wifi_ssid);
     return true;
   }
-  if (StrHelper::matchCommand(command, "set wifi.pwd", &value)) {
-    StrHelper::strncpy(_prefs.wifi_pwd, value, sizeof(_prefs.wifi_pwd));
+  if (memcmp(command, "set wifi.pwd ", 13) == 0) {
+    StrHelper::strncpy(_prefs.wifi_pwd, &command[13], sizeof(_prefs.wifi_pwd));
     savePrefs();
     strcpy(reply, "> wifi.pwd updated (reboot to apply)");
     return true;
   }
-  if (StrHelper::matchCommand(command, "get wifi.pwd")) {
+  if (strcmp(command, "get wifi.pwd") == 0) {
     sprintf(reply, "> %s", _prefs.wifi_pwd);
     return true;
   }
-  if (StrHelper::matchCommand(command, "set wifi.clear")) {
+  if (strcmp(command, "set wifi.clear") == 0) {
     _prefs.wifi_ssid[0] = 0;
     _prefs.wifi_pwd[0] = 0;
     savePrefs();
     strcpy(reply, "> wifi config cleared (reboot to apply)");
     return true;
   }
-  if (StrHelper::matchCommand(command, "get wifi.ssid")) {
+  if (strcmp(command, "get wifi.ssid") == 0) {
     sprintf(reply, "> %s", _prefs.getWifiSSID()[0] ? _prefs.getWifiSSID() : "(not set)");
     return true;
   }
-  if (StrHelper::matchCommand(command, "set wifi.enabled", &value)) {
-    _prefs.wifi_enabled = atoi(value) ? 1 : 0;
+  if (memcmp(command, "set wifi.enabled ", 17) == 0) {
+    _prefs.wifi_enabled = atoi(&command[17]) ? 1 : 0;
     savePrefs();
     sprintf(reply, "> wifi.enabled is now %d (reboot to apply)", _prefs.wifi_enabled);
     return true;
   }
-  if (StrHelper::matchCommand(command, "get wifi.enabled")) {
+  if (strcmp(command, "get wifi.enabled") == 0) {
     sprintf(reply, "> %d", _prefs.wifi_enabled);
     return true;
   }
-  if (StrHelper::matchCommand(command, "get wifi.status")) {
+  if (strcmp(command, "get wifi.status") == 0) {
     strcpy(reply, WiFi.status() == WL_CONNECTED ? "> connected" : "> disconnected");
     return true;
   }
-  if (StrHelper::matchCommand(command, "get wifi.ip")) {
+  if (strcmp(command, "get wifi.ip") == 0) {
     if (WiFi.status() == WL_CONNECTED) {
       sprintf(reply, "> %s", WiFi.localIP().toString().c_str());
     } else {

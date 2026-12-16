@@ -1,23 +1,44 @@
 #include <gtest/gtest.h>
-#include <helpers/TxtDataHelpers.h>
+#include <helpers/CLIHelpers.h>
 
-TEST(CLICommands, MatchesWholeKeywordsIgnoringCaseAndWhitespace) {
-  EXPECT_TRUE(StrHelper::matchCommand("  Get WiFi.status \t", "get wifi.status"));
-  EXPECT_FALSE(StrHelper::matchCommand("get wifi.status.extra", "get wifi.status"));
-  EXPECT_FALSE(StrHelper::matchCommand("set wifi.clear now", "set wifi.clear"));
+static void checkCommand(const char* input, const char* expected) {
+  char command[128];
+  ASSERT_LT(strlen(input), sizeof(command));
+  strcpy(command, input);
+  EXPECT_STREQ(expected, mesh::normaliseCommand(command)) << input;
 }
 
-TEST(CLICommands, KeepsRepeatStatesDistinct) {
-  const char* state;
-  ASSERT_TRUE(StrHelper::matchCommand("set Repeat off ", "set repeat", &state));
-  EXPECT_TRUE(StrHelper::matchCommand(state, "off"));
-  EXPECT_FALSE(StrHelper::matchCommand(state, "on"));
-  EXPECT_TRUE(StrHelper::matchCommand("SET Repeat  ON ", "set repeat on"));
+TEST(CLICommands, NormalisesKeywordsBeforeDispatch) {
+  checkCommand(" \t BoArD  ", "board");
+  checkCommand(" Get   WiFi.SSID \t", "get wifi.ssid");
+  checkCommand("set Repeat off ", "set repeat off");
+  checkCommand("SET  Repeat\tON ", "set repeat on");
+  checkCommand("GPS Guard Accept  ", "gps guard accept");
+  checkCommand("SeT Radio.RxGain ON ", "set radio.rxgain on");
+  checkCommand(" Sensor GeT TempC ", "sensor get TempC");
+  checkCommand(" \t ", "");
+  checkCommand("", "");
 }
 
-TEST(CLICommands, PreservesValueAfterTheSeparator) {
-  const char* value;
-  ASSERT_TRUE(StrHelper::matchCommand("Set WiFi.pwd  My PaSS ", "set wifi.pwd", &value));
-  EXPECT_STREQ(" My PaSS ", value);
-  EXPECT_FALSE(StrHelper::matchCommand("set wifi.pwd", "set wifi.pwd", &value));
+TEST(CLICommands, PreservesArgumentsAndLiteralSpaces) {
+  checkCommand("Set Name My  Node ", "set name My  Node");
+  checkCommand("Set Name ON", "set name ON");
+  checkCommand("Region Put NorthWest Home", "region put NorthWest Home");
+  checkCommand("Set WiFi.pwd  My PaSS ", "set wifi.pwd  My PaSS ");
+  checkCommand("Set WiFi.SSID My Net ", "set wifi.ssid My Net ");
+  checkCommand("Password SeCreT ", "password SeCreT ");
+  checkCommand("SET Guest.Password ", "set guest.password ");
+  checkCommand("Room.Post Hello  World ", "room.post Hello  World ");
+  checkCommand("Send My  Message ", "send My  Message ");
+  checkCommand("Cat UserData/My File ", "cat UserData/My File ");
+  checkCommand("Set Custom.Key On ", "set custom.key On");
+}
+
+TEST(CLICommands, EchoesPrefixUnchanged) {
+  char command[] = "  aB|  Get Radio  ";
+  char buffer[16];
+  char* reply = buffer;
+  EXPECT_STREQ("get radio", mesh::normaliseCommand(command, &reply));
+  strcpy(reply, "OK");
+  EXPECT_STREQ("aB|OK", buffer);
 }

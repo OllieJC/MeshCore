@@ -1,4 +1,5 @@
 #include "MyMesh.h"
+#include <helpers/CLIHelpers.h>
 #include <helpers/UTF8Helpers.h>
 #include <algorithm>
 
@@ -948,14 +949,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     return;
   }
 
-  while (*command == ' ')
-    command++; // skip leading spaces
-
-  if (strlen(command) > 4 && command[2] == '|') { // optional prefix (for companion radio CLI)
-    memcpy(reply, command, 3);                    // reflect the prefix back
-    reply += 3;
-    command += 3;
-  }
+  command = mesh::normaliseCommand(command, &reply);
 
   // handle ACL related commands
   if (memcmp(command, "setperm ", 8) == 0) {   // format:  setperm {pubkey-hex} {permissions-int8}
@@ -1000,7 +994,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       addSystemPost(msg);
       snprintf(reply, MAX_POST_TEXT_LEN, "OK");
     }
-  } else if (StrHelper::matchCommand(command, "set repeat on")) {
+  } else if (memcmp(command, "set repeat on", 13) == 0) {
     strcpy(reply, "ERR - repeat now deprecated");
   } else{
     _cli.handleCommand(sender_timestamp, command, reply);  // common CLI commands

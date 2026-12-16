@@ -1,4 +1,5 @@
 #include "SensorMesh.h"
+#include <helpers/CLIHelpers.h>
 #include <helpers/RoutingPolicy.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <helpers/UTF8Helpers.h>
@@ -532,13 +533,7 @@ void SensorMesh::handleCommand(ClientInfo* from, uint32_t sender_timestamp, char
     return;
   }
 
-  while (*command == ' ') command++;   // skip leading spaces
-
-  if (strlen(command) > 4 && command[2] == '|') {  // optional prefix (for companion radio CLI)
-    memcpy(reply, command, 3);  // reflect the prefix back
-    reply += 3;
-    command += 3;
-  }
+  command = mesh::normaliseCommand(command, &reply);
 
   // first, see if this is a custom-handled CLI command (ie. in main.cpp)
   if (handleCustomCommand(sender_timestamp, command, reply)) {

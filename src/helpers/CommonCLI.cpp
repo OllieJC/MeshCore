@@ -191,7 +191,6 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       return;
     }
 
-    const char* state;
     if (memcmp(command, "poweroff", 8) == 0 || memcmp(command, "shutdown", 8) == 0) {
       _board->powerOff();  // doesn't return
     } else if (memcmp(command, "reboot", 6) == 0) {
@@ -282,17 +281,6 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     } else if (memcmp(command, "clear stats", 11) == 0) {
       _callbacks->clearStats();
       strcpy(reply, "(OK - stats reset)");
-    } else if (StrHelper::matchCommand(command, "get repeat")) {
-      sprintf(reply, "> %s", _prefs->disable_fwd ? "off" : "on");
-    } else if (StrHelper::matchCommand(command, "set repeat", &state)) {
-      bool off = StrHelper::matchCommand(state, "off");
-      if (!off && !StrHelper::matchCommand(state, "on")) {
-        strcpy(reply, "Error: state must be on or off");
-        return;
-      }
-      _prefs->disable_fwd = off;
-      savePrefs();
-      strcpy(reply, off ? "OK - repeat is now OFF" : "OK - repeat is now ON");
     } else if (memcmp(command, "get ", 4) == 0) {
       handleGetCmd(sender_timestamp, command, reply);
     } else if (memcmp(command, "set ", 4) == 0) {
@@ -542,6 +530,15 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       strcpy(reply, "Error, bad chars");
     }
+  } else if (memcmp(config, "repeat ", 7) == 0) {
+    bool off = strcmp(&config[7], "off") == 0;
+    if (!off && strcmp(&config[7], "on") != 0) {
+      strcpy(reply, "Error: state must be on or off");
+      return;
+    }
+    _prefs->disable_fwd = off;
+    savePrefs();
+    strcpy(reply, _prefs->disable_fwd ? "OK - repeat is now OFF" : "OK - repeat is now ON");
   } else if (memcmp(config, "lat ", 4) == 0) {
     _prefs->node_lat = atof(&config[4]);
     _prefs->getGpsPrefs()->applyGuardReference(*_sensors);
@@ -736,6 +733,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     sprintf(reply, "> %s", tmp);
   } else if (memcmp(config, "name", 4) == 0) {
     sprintf(reply, "> %s", _prefs->node_name);
+  } else if (memcmp(config, "repeat", 6) == 0) {
+    sprintf(reply, "> %s", _prefs->disable_fwd ? "off" : "on");
   } else if (memcmp(config, "lat", 3) == 0) {
     sprintf(reply, "> %s", StrHelper::ftoa(_prefs->node_lat));
   } else if (memcmp(config, "lon", 3) == 0) {

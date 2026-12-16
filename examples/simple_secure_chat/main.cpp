@@ -10,6 +10,7 @@
 #endif
 
 #include <helpers/ArduinoHelpers.h>
+#include <helpers/CLIHelpers.h>
 #include <helpers/StaticPoolPacketManager.h>
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/IdentityStore.h>
@@ -385,8 +386,8 @@ public:
     Serial.println(tmp);
   }
 
-  void handleCommand(const char* command) {
-    while (*command == ' ') command++;  // skip leading spaces
+  void handleCommand(char* command) {
+    mesh::normaliseCommand(command);
 
     if (memcmp(command, "send ", 5) == 0) {
       if (curr_recipient) {
