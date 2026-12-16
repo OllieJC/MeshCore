@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ctype.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,4 +20,25 @@ public:
   static const char* ftoa3(float f); //Converts float to string with 3 decimal places
   static bool isBlank(const char* str);
   static uint32_t fromHex(const char* src);
+
+  // Match lowercase CLI keywords, leaving any value after one separator byte-for-byte intact.
+  static bool matchCommand(const char* text, const char* keywords, const char** value = nullptr) {
+    while (isspace((unsigned char)*text)) text++;
+    for (; *keywords; keywords++) {
+      if (*keywords == ' ') {
+        if (!isspace((unsigned char)*text)) return false;
+        while (isspace((unsigned char)*text)) text++;
+      } else {
+        if (tolower((unsigned char)*text) != *keywords) return false;
+        text++;
+      }
+    }
+    if (value) {
+      if (!isspace((unsigned char)*text)) return false;
+      *value = text + 1;
+      return true;
+    }
+    while (isspace((unsigned char)*text)) text++;
+    return *text == 0;
+  }
 };

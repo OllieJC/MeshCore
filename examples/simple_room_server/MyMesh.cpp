@@ -1000,7 +1000,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       addSystemPost(msg);
       snprintf(reply, MAX_POST_TEXT_LEN, "OK");
     }
-  } else if (memcmp(command, "set repeat on", 13) == 0) {
+  } else if (StrHelper::matchCommand(command, "set repeat on")) {
     strcpy(reply, "ERR - repeat now deprecated");
   } else{
     _cli.handleCommand(sender_timestamp, command, reply);  // common CLI commands
